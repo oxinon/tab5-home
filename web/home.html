@@ -1,0 +1,29 @@
+<!-- Page (app.PAGES "HOME"): edit dashboards and tiles (static/boards.js). GET/POST /api/app. -->
+<style>
+.boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 16px; margin-top: 12px; align-items: start; }
+.boards > .card { width: 100%; max-width: 760px; }
+.bname { flex: 1; max-width: 220px; }
+.bgrid { display: grid; gap: 6px; aspect-ratio: 1280 / 572; margin-top: 10px; }
+.bgrid .bcell { width: auto; height: auto; margin: 0; border: 1px dashed var(--border); border-radius: 8px; background: none; color: var(--muted); font-size: 20px; padding: 0; min-height: 0; min-width: 0; cursor: pointer; }
+.bgrid .bcell.sel { border-color: var(--accent); color: var(--accent); }
+.btile { position: relative; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; overflow: hidden; background: var(--grid); cursor: grab; touch-action: none; user-select: none; min-width: 0; min-height: 0; }
+.btile small { display: block; color: var(--muted); }
+.btile.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.btile.drag { cursor: grabbing; opacity: .85; z-index: 2; }
+.btile.no { border-color: var(--error); box-shadow: 0 0 0 1px var(--error); }
+.bsize { position: absolute; right: 0; bottom: 0; width: 28px; height: 28px; cursor: nwse-resize; touch-action: none; }
+.bsize::after { content: ""; position: absolute; right: 6px; bottom: 6px; width: 9px; height: 9px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); }
+.bpanel { margin-top: 12px; }
+.bpanel .psel { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 10px; }
+@media (max-width: 600px) { .btile { padding: 3px 7px; font-size: 12px; line-height: 1.3; } .btile small { font-size: 10.5px; } }
+.bbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; padding: 10px 24px; background: var(--surface); border-top: 1px solid var(--border); }
+.bbar button:disabled { opacity: .45; }
+.bbar[hidden] { display: none; }
+body { padding-bottom: 76px; }
+</style>
+<div class="hint">Drag a tile to move it and its corner to change the size. Tap a free field to add a tile.</div>
+<div class="boards" id="boards"></div>
+<div style="margin-top:12px"><button type="button" id="b_add" onclick="BE.addBoard()">Add dashboard</button></div>
+<div class="bbar" id="b_bar" hidden><button type="button" class="btn btn-sm" id="b_save" onclick="BE.save()" disabled>Save</button>
+<button type="button" class="btn btn-ghost btn-sm" id="b_undo" onclick="BE.load()" disabled>Discard changes</button> <span id="status" class="muted"></span></div>
+<script>BE.load(); headerLoop();</script>

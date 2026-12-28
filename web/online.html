@@ -1,0 +1,164 @@
+<!-- Page (app.PAGES "ONLINE"): place for the weather, list of securities. GET /api/online (also warnings, news), search /api/online/place|symbol?q=,
+     save with POST /api/app {weather: {place, lat, lon}} or {markets: [{symbol, name}]}, {news: [{name, url}]}. -->
+<style>
+.srow { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+.srow > div { flex: 1; min-width: 200px; }
+.sres button { display: block; width: 100%; text-align: left; margin: 6px 0 0; }
+.sres small { color: var(--muted); margin-left: 8px; }
+#m_tab td, #m_tab th { vertical-align: middle; text-align: left !important; }
+#m_tab .up { color: var(--ok, #3fb950); } #m_tab .down { color: var(--error); }
+</style>
+<div class="card">
+<div class="cardhead"><h2>Weather</h2><span class="pill" id="w_badge"><i>&middot;</i>&ndash;</span></div>
+<h3 id="w_place" data-noi18n></h3>
+<div class="mtgrid" id="w_vals"></div>
+<div class="muted" id="w_info"></div>
+<form class="srow" onsubmit="find('place'); return false"><div><label for="q_place">Search place</label><input id="q_place" maxlength="30" autocomplete="off"></div><button type="submit">Search</button></form>
+<div class="sres" id="r_place"></div>
+<div style="margin-top:10px"><button type="button" id="w_del" onclick="setPlace({place: '', lat: null, lon: null})">Remove place</button> <span class="muted" id="n_place"></span></div>
+<div class="hint">Source: <a href="https://open-meteo.com/" target="_blank" rel="noopener">open-meteo.com</a>, every 15 min. The coordinates are sent rounded to about 1 km.</div>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Air quality outdoors</h2><span class="pill" id="q_badge"><i>&middot;</i>&ndash;</span></div>
+<div class="mtgrid" id="q_vals"></div>
+<div class="muted" id="q_info"></div>
+<div class="hint">Source: open-meteo.com (Copernicus) for the weather place, every 30 min. Calculated values, not a measuring station. European index: up to 20 good, 40 fair, 60 moderate, 80 poor.</div>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Water level</h2><span class="pill" id="g_badge"><i>&middot;</i>&ndash;</span></div>
+<h3 id="g_name" data-noi18n></h3>
+<div class="mtgrid" id="g_vals"></div>
+<div class="muted" id="g_info"></div>
+<form class="srow" onsubmit="find('gauge'); return false"><div><label for="q_gauge">Search station</label><input id="q_gauge" maxlength="30" autocomplete="off"></div><button type="submit">Search</button></form>
+<div class="sres" id="r_gauge"></div>
+<div class="muted" id="n_gauge"></div>
+<div class="hint">Source: pegelonline.wsv.de, every 15 min. Stations on German federal waterways such as Elbe, Rhine or Weser. Unchecked raw values.</div>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Official warnings</h2><span class="pill" id="a_badge"><i>&middot;</i>&ndash;</span></div>
+<div id="a_list" data-noi18n></div>
+<div class="hint">Source: warnung.bund.de (as in the NINA app) for the district of the weather place, every 5 min. Germany only. Does not replace official warning channels.</div>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Google Calendar</h2></div>
+<div class="res" style="overflow-x:auto"><table class="data" id="c_tab"><tbody></tbody></table></div>
+<form class="srow" id="c_form" onsubmit="addCal(); return false" autocomplete="off"><div style="flex:0 1 160px;min-width:120px"><label for="c_name">Name</label><input id="c_name" maxlength="16"></div><div><label for="c_url">Secret address in iCal format</label><input id="c_url" type="password" maxlength="400" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" autocomplete="new-password"></div><button type="submit">Add</button></form>
+<div class="muted" id="n_cal"></div>
+<div class="hint">In Google Calendar on a computer: Settings, click your calendar on the left, “Integrate calendar”, copy “Secret address in iCal format”. Anyone who knows this address can read the calendar: it is stored on the device, never shown again and only sent to Google over a checked connection.</div>
+<div class="hint">Every 30 min, the next 30 days. Google itself may take some hours to add new events to this address.</div>
+</div>
+<div class="card">
+<div class="cardhead"><h2>News</h2></div>
+<div class="res" style="overflow-x:auto"><table class="data" id="n_tab"><tbody></tbody></table></div>
+<form class="srow" onsubmit="addFeed($('n_name').value, $('n_url').value); return false"><div style="flex:0 1 160px;min-width:120px"><label for="n_name">Name</label><input id="n_name" maxlength="16" autocomplete="off"></div><div><label for="n_url">Address of the feed (RSS or Atom)</label><input id="n_url" maxlength="200" placeholder="https://" autocomplete="off"></div><button type="submit">Add</button></form>
+<div style="margin-top:10px" id="n_sug" data-noi18n></div>
+<div class="muted" id="n_news"></div>
+<div class="hint">Every 15 min, the 8 newest entries of each feed. Certificates are not checked: do not use addresses that contain a password or key.</div>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Markets</h2></div>
+<div class="res" style="overflow-x:auto"><table class="data" id="m_tab"><thead><tr><th style="text-align:left">Name on the display</th><th style="text-align:left">Symbol</th><th>Price</th><th>Change</th><th>As of</th><th></th></tr></thead><tbody></tbody></table></div>
+<div style="margin-top:10px"><button type="button" id="m_save" onclick="setList(names())" disabled>Save names</button> <span class="muted" id="n_symbol"></span></div>
+<form class="srow" onsubmit="find('symbol'); return false"><div><label for="q_symbol">Search share, index, currency or crypto</label><input id="q_symbol" maxlength="30" autocomplete="off"></div><button type="submit">Search</button></form>
+<div class="sres" id="r_symbol"></div>
+<div class="hint">Source: Yahoo Finance, every 5 min, prices may be delayed.</div>
+</div>
+<script>
+let NEWS = [], CALS = [], LIST = [], RES = {}, EDIT = false;
+const WK = {none: ['', 'No place set'], wait: ['', 'Loading'], ok: ['ok', 'up to date'], stale: ['warn', 'old data'], error: ['bad', 'no answer']};
+const two = n => (n < 10 ? '0' : '') + n;
+function when(u) {
+  if (!u) return '–';
+  const d = new Date(u * 1000);
+  return d.toDateString() === new Date().toDateString() ? two(d.getHours()) + ':' + two(d.getMinutes()) : two(d.getDate()) + '.' + two(d.getMonth() + 1) + '.';
+}
+function show(o) {
+  const w = o.weather, d = w.data;
+  badge($('w_badge'), WK[w.kind][1], WK[w.kind][0]);
+  $('w_place').textContent = w.place; $('w_del').style.display = w.place ? '' : 'none';
+  $('w_vals').innerHTML = d ? mt('Temperature', fx(d.t, 1), '°C') + mt('Feels like', fx(d.feels, 1), '°C') + mt('Humidity', fx(d.h, 0), '%') + mt('Wind', fx(d.wind, 0), 'km/h') : '';
+  $('w_info').textContent = [d ? t(w.text) : '', d && w.age_s != null ? dur(w.age_s) : '', w.error ? t(w.error) : ''].filter(Boolean).join(' · ');
+  showMore(o);
+  if (EDIT) return;                                   // Namen werden gerade bearbeitet
+  LIST = o.markets.map(e => ({symbol: e.symbol, name: e.name}));
+  document.querySelector('#m_tab tbody').innerHTML = o.markets.map((e, i) => '<tr><td style="text-align:left"><input data-i="' + i + '" maxlength="' + o.name_max + '" value="' + esc(e.name) +
+    '" aria-label="' + esc(t('Name on the display')) + '" style="min-width:110px"></td><td style="text-align:left" data-noi18n>' + esc(e.symbol) + '</td><td>' +
+    (e.price == null ? esc(t(e.kind === 'wait' ? 'Loading' : (e.error || 'no answer'))) : fx(e.price, e.price < 10 ? 4 : 2, e.cur ? ' ' + esc(e.cur) : '')) + '</td><td class="' + (e.chg >= 0 ? 'up' : 'down') + '">' +
+    (e.chg == null ? '–' : esc(sgn(e.chg, 2)) + ' %') + '</td><td>' + (e.kind === 'stale' ? '! ' : '') + when(e.time) + '</td><td style="white-space:nowrap">' +
+    (i ? '<button type="button" data-up="' + i + '" title="' + esc(t('Up')) + '" aria-label="' + esc(t('Up')) + '">↑</button> ' : '') +
+    '<button type="button" data-rm="' + i + '" title="' + esc(t('Remove')) + '" aria-label="' + esc(t('Remove')) + '">✕</button></td></tr>').join('') ||
+    '<tr><td colspan="6">' + esc(t('No symbols yet.')) + '</td></tr>';
+}
+async function poll() { if (!document.hidden) { try { show(await getJSON('/api/online')); } catch (e) { badge($('w_badge'), 'No connection to the device', 'bad'); } } }
+async function post(o, note) {
+  const r = await postJSON('/api/app', o);
+  $(note).textContent = r.ok ? t('Saved – active immediately.') : t('Error while saving: {e}', {e: r.data.msg || '?'});
+  if (r.ok) { EDIT = false; $('m_save').disabled = true; await poll(); setTimeout(poll, 2500); }
+  return r.ok;
+}
+const names = () => LIST.map((e, i) => ({symbol: e.symbol, name: document.querySelector('#m_tab input[data-i="' + i + '"]').value.trim()}));
+const setList = l => post({markets: l}, 'n_symbol');
+const FEEDS = [['Tagesschau', 'https://www.tagesschau.de/infoservices/alle-meldungen-100~rss2.xml'], ['Deutschlandfunk', 'https://www.deutschlandfunk.de/nachrichten-100.rss'],
+  ['Spiegel', 'https://www.spiegel.de/schlagzeilen/index.rss'], ['Heise', 'https://www.heise.de/rss/heise-top-atom.xml']];
+const setNews = l => post({news: l}, 'n_news');
+const addFeed = async (name, url) => { if (url.trim() && await setNews(NEWS.concat({name: name, url: url.trim()}))) { $('n_name').value = ''; $('n_url').value = ''; } };
+const setCals = l => post({calendars: l}, 'n_cal');
+const addCal = async () => { const u = $('c_url').value.trim(); if (u && await setCals(CALS.concat({name: $('c_name').value.trim(), ical_url: u}))) { $('c_name').value = ''; $('c_url').value = ''; } };
+function showMore(o) {
+  CALS = o.calendars.map(e => ({name: e.name}));
+  $('c_form').style.display = CALS.length < o.cal_max ? '' : 'none';
+  document.querySelector('#c_tab tbody').innerHTML = o.calendars.map((e, i) => '<tr><td style="text-align:left" data-noi18n><b>' + esc(e.name) + '</b></td><td style="text-align:left" data-noi18n>' +
+    esc(e.kind === 'wait' ? t(o.cal_tile ? 'Loading' : 'No tile on a dashboard') : [t(e.kind === 'ok' ? '{n} events' : WK[e.kind][1], {n: e.count}), dur(e.age_s), e.error && t(e.error),
+      e.skipped && t('{n} repeating events cannot be shown', {n: e.skipped})].filter(Boolean).join(' · ')) +
+    '</td><td><button type="button" data-crm="' + i + '" title="' + esc(t('Remove')) + '" aria-label="' + esc(t('Remove')) + '">✕</button></td></tr>').join('') || '<tr><td>' + esc(t('No calendar yet.')) + '</td></tr>';
+  const q = o.air, qd = q.data;
+  badge($('q_badge'), qd && q.kind === 'ok' ? q.text : q.kind === 'wait' && !q.tile ? 'No tile on a dashboard' : WK[q.kind][1], qd && q.kind === 'ok' ? (qd.aqi <= 40 ? 'ok' : qd.aqi <= 60 ? 'warn' : 'bad') : WK[q.kind][0]);
+  $('q_vals').innerHTML = qd ? mt('Index', fx(qd.aqi, 0), '') + mt('PM2.5', fx(qd.pm25, 0), 'µg/m³') + mt('PM10', fx(qd.pm10, 0), 'µg/m³') + mt('Ozone', fx(qd.o3, 0), 'µg/m³') : '';
+  $('q_info').textContent = [qd && dur(q.age_s), q.error && t(q.error)].filter(Boolean).join(' · ');
+  const g = o.gauge, gd = g.data;
+  badge($('g_badge'), g.kind === 'none' ? 'No station set' : g.kind === 'wait' && !g.tile ? 'No tile on a dashboard' : WK[g.kind][1], WK[g.kind][0]);
+  $('g_name').textContent = g.name;
+  $('g_vals').innerHTML = gd ? mt('Water level', fx(gd.v, gd.unit === 'cm' ? 0 : 2), esc(gd.unit)) + (gd.chg != null && gd.unit === 'cm' ? mt('Change per hour', sgn(gd.chg, 0), 'cm') : '') : '';
+  $('g_info').textContent = [gd && gd.water, gd && gd.state && t(gd.state), gd && when(gd.time), g.error && t(g.error)].filter(Boolean).join(' · ');
+  const a = o.warnings, l = a.data || [], old = a.kind === 'stale';
+  const off = a.kind === 'wait' && !a.tile, k = a.kind === 'ok' && l.length ? ['warn', 'active warnings'] : a.kind === 'ok' ? ['ok', 'No warnings'] : off ? ['', 'No tile on a dashboard'] : WK[a.kind];
+  badge($('a_badge'), k[1], k[0]);
+  $('a_list').innerHTML = (a.region ? '<b>' + esc(a.region) + '</b>' : '') + (old ? ' · ' + esc(dur(a.age_s)) : '') + (a.error ? '<div class="muted">' + esc(t(a.error)) + '</div>' : '') +
+    l.map(e => '<div>' + esc(e.title) + (e.to ? ' <span class="muted">(' + esc(t('until')) + ' ' + when(e.to) + ')</span>' : '') + '</div>').join('');
+  NEWS = o.news.map(e => ({name: e.name, url: e.url}));
+  document.querySelector('#n_tab tbody').innerHTML = o.news.map((e, i) => '<tr><td style="text-align:left" data-noi18n><b>' + esc(e.name) + '</b></td><td style="text-align:left">' +
+    (e.first ? '<span data-noi18n>' + esc((e.kind === 'stale' ? '! ' : '') + e.first) + '</span>' : esc(t(e.kind === 'wait' ? (o.news_tile ? 'Loading' : 'No tile on a dashboard') : (e.error || 'no answer')))) +
+    '</td><td><button type="button" data-nrm="' + i + '" title="' + esc(t('Remove')) + '" aria-label="' + esc(t('Remove')) + '">✕</button></td></tr>').join('') || '<tr><td>' + esc(t('No feeds yet.')) + '</td></tr>';
+  $('n_sug').innerHTML = NEWS.length >= o.news_max ? '' : FEEDS.filter(f => !NEWS.some(n => n.url === f[1])).map(f => '<button type="button" data-feed="' + esc(f[0]) + '">+ ' + esc(f[0]) + '</button>').join(' ');
+}
+const setPlace = p => post({weather: p}, 'n_place');
+async function find(kind) {
+  const q = $('q_' + kind).value.trim(), box = $('r_' + kind);
+  if (!q) return;
+  box.textContent = t('Searching …');
+  try {
+    const r = await fetch('/api/online/' + kind + '?q=' + encodeURIComponent(q)), d = await r.json();
+    if (!r.ok) { box.textContent = t(d.msg || 'no answer'); return; }
+    RES[kind] = d.results;
+    box.innerHTML = d.results.map((e, i) => '<button type="button" data-kind="' + kind + '" data-pick="' + i + '" data-noi18n><b>' + esc(e.name) + '</b><small>' +
+      esc((e.symbol ? e.symbol + ' · ' : '') + e.area) + '</small></button>').join('') || esc(t('Nothing found.'));
+  } catch (e) { box.textContent = t('No connection to the device'); }
+}
+document.addEventListener('click', async ev => {
+  const p = ev.target.closest('[data-pick]'), up = ev.target.closest('[data-up]'), rm = ev.target.closest('[data-rm]');
+  const nr = ev.target.closest('[data-nrm]'), nf = ev.target.closest('[data-feed]');
+  const cr = ev.target.closest('[data-crm]');
+  if (cr) setCals(CALS.filter((e, i) => i !== +cr.dataset.crm));
+  else if (nr) setNews(NEWS.filter((e, i) => i !== +nr.dataset.nrm));
+  else if (nf) { const f = FEEDS.find(e => e[0] === nf.dataset.feed); addFeed(f[0], f[1]); }
+  else if (p) {
+    const kind = p.dataset.kind, e = RES[kind][+p.dataset.pick];
+    const ok = kind === 'gauge' ? await post({gauge: {name: e.name, uuid: e.uuid}}, 'n_gauge') : kind === 'place' ? await setPlace({place: e.name.slice(0, 40), lat: e.lat, lon: e.lon}) : await setList(names().concat({symbol: e.symbol, name: e.name.slice(0, 16)}));
+    if (ok) { $('r_' + kind).innerHTML = ''; $('q_' + kind).value = ''; }
+  } else if (up) { const l = names(), i = +up.dataset.up; l.splice(i - 1, 0, l.splice(i, 1)[0]); setList(l); }
+  else if (rm) { const l = names(); l.splice(+rm.dataset.rm, 1); setList(l); }
+});
+document.addEventListener('input', ev => { if (ev.target.dataset.i != null) { EDIT = true; $('m_save').disabled = false; } });
+poll(); setInterval(poll, 10000);
+headerLoop();
+</script>

@@ -1,0 +1,320 @@
+"""
+Application Tab5 Home: settings, API, data sources of the tiles.
+
+Interface to the system (main, webserver, screens, config_store):
+  DEFAULT_CONFIG, FREE_KEYS, SECRET_KEYS, PAGES, OPEN_GET, QUICK_LINKS, MAX_BODY, OPERATOR_POST, migrate(saved),
+  boot_lines(cfg), setup(cfg, save_now), tasks(cfg), state(), status(), data(), alarm_counts(),
+  validate(new_cfg), apply_config(cfg), to_config(cfg), route(...)
+
+Rule: nothing blocks longer than ~20 ms at a time (one asyncio loop for display, web server and data sources).
+"""
+
+import ai_widget
+import air
+import cal_google
+import homeserver
+import gauge
+import httpc
+import markets
+import news
+import ntp_clock
+import quotes
+import sensor
+import tiles
+import tiles_home  # noqa: F401  (shopping list, to-do, server)
+import tiles_more  # noqa: F401  (note, water level, quote, DEFCON, EWS)
+import tiles_online  # noqa: F401  (adds weather and markets to tiles.TYPES)
+import warnings_de
+import weather
+import wled
+
+DEFAULT_CONFIG = {
+    "boards": [                   # 1-6 dashboards; structure and limits: tiles.check_boards
+        {"name": "Home", "tiles": [{"type": "clock", "x": 0, "y": 0, "w": 2, "h": 1, "opt": {"seconds": True}},
+                                   {"type": "sensor", "x": 0, "y": 1, "w": 2, "h": 2, "opt": {}},
+                                   {"type": "ai", "x": 2, "y": 0, "w": 2, "h": 3, "opt": {}}]},
+        {"name": "Online", "tiles": [{"type": "weather", "x": 0, "y": 0, "w": 2, "h": 3, "opt": {}},
+                                     {"type": "markets", "x": 2, "y": 0, "w": 2, "h": 3, "opt": {}}]},
+        {"name": "News", "tiles": [{"type": "news", "x": 0, "y": 0, "w": 4, "h": 2, "opt": {"list": True}},
+                                   {"type": "warnings", "x": 0, "y": 2, "w": 4, "h": 1, "opt": {}}]},
+    ],
+    "weather": {"place": "", "lat": None, "lon": None},      # weather.py; no request without a place
+    "markets": [{"symbol": "^GDAXI", "name": "DAX"}, {"symbol": "BTC-EUR", "name": "Bitcoin"}],     # markets.py
+    "news": [{"name": "Tagesschau", "url": "https://www.tagesschau.de/infoservices/alle-meldungen-100~rss2.xml"}],   # news.py
+    "calendars": [],                          # cal_google.py: [{"name", "ical_url"}], the address is secret
+    "server": {"host": "", "pc": ""},     # homeserver.py: Magic Mirror, AIDA service; empty = off
+    "wled": [],                               # wled.py: lights [{"name", "host"}]
+    "gauge": {"name": "Hamburg St. Pauli", "uuid": "d488c5cc-4de9-4631-8ce1-0db0e700b546"},      # gauge.py: measuring station; empty = off
+    "sensor": {"host": "", "name": ""},      # station with BME688 (sensor.py); empty host = no sensor
+}
+FREE_KEYS = ()
+SECRET_KEYS = ("ical_url",)
+OPEN_GET = ()
+OPERATOR_POST = ()
+QUICK_LINKS = (("/api/app", "Application (JSON)"),)
+MAX_BODY = {"/api/app": 98304}          # many notes do not fit into the usual 16 KB
+
+PAGES = [
+    {"key": "HOME", "path": "/", "aliases": ("/index.html",), "file": "home.html", "assets": ("boards.js",),
+     "title": "Dashboards", "sub": "Dashboards and tiles of the display", "menu_sub": "Dashboards and tiles",
+     "icon": '<rect x="3.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="4.5" rx="1.2"/>'
+             '<rect x="13.5" y="11" width="7" height="9.5" rx="1.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.2"/>'},
+    {"key": "SENSOR", "path": "/sensor", "file": "sensor.html",
+     "title": "Room sensor", "sub": "BME688 station in the network", "menu_sub": "Address and values",
+     "icon": '<path d="M10 13.5V5a2 2 0 0 1 4 0v8.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/><circle cx="12" cy="17" r="1.2"/>'},
+    {"key": "SERVER", "path": "/server", "file": "server.html",
+     "title": "Home server", "sub": "Shopping list, to-do list, server, lights", "menu_sub": "Lists, server, lights",
+     "icon": '<rect x="4" y="4.5" width="16" height="6" rx="1.2"/><rect x="4" y="13.5" width="16" height="6" rx="1.2"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/>'},
+    {"key": "ONLINE", "path": "/online", "file": "online.html",
+     "title": "Online", "sub": "Weather, air, warnings, calendar, markets and news", "menu_sub": "Weather, calendar, news",
+     "icon": '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 2.6 3 14.4 0 17M12 3.5c-3 2.6-3 14.4 0 17"/>'},
+]
+
+CFG = None
+BOARDS = []                       # checked; change only through _load_boards()
+ON_BOARDS = []                    # f() after every change (app_screens: navigation, redraw)
+_save_now = None
+
+
+def migrate(saved):
+    pass
+
+
+def _load_boards():
+    """BOARDS from the settings. Something unusable (file changed by hand) -> default, only in memory."""
+    try:
+        new = tiles.check_boards(((CFG or {}).get("app") or {}).get("boards"))
+    except ValueError as e:
+        print("dashboards:", e, "- using the default")
+        new = tiles.check_boards(DEFAULT_CONFIG["boards"])
+    if new != BOARDS:
+        BOARDS[:] = new
+        for f in ON_BOARDS:
+            f()
+
+
+def boot_lines(cfg):
+    n = len((cfg.get("app") or {}).get("boards") or ())
+    return [("{} dashboard{}".format(n, "" if n == 1 else "s"), None)]
+
+
+def setup(cfg, save_now):
+    global CFG, _save_now
+    CFG = cfg
+    _save_now = save_now
+    _load_boards()
+
+
+def tasks(cfg):
+    def get():
+        return CFG or cfg
+    return [sensor.run(get), weather.run(get), markets.run(get),      # Data sources of the tiles
+            news.run(get, lambda: _shown("news")), warnings_de.run(get, lambda: _shown("warnings")),
+            cal_google.run(get, lambda: _shown("calendar")), homeserver.run(get, _server_shown),
+            air.run(get, lambda: _shown("air")), wled.run(get, lambda: _shown("lights")),
+            gauge.run(get, lambda: _shown("gauge")), quotes.run(lambda: _quote_shown(False))]
+
+
+def _shown(kind):
+    """Is there a tile of this type on any dashboard?"""
+    return any(t["type"] == kind for b in BOARDS for t in b["tiles"])
+
+
+def _quote_shown(own):
+    return any(t["type"] == "quote" and bool(t["opt"].get("own")) == own for b in BOARDS for t in b["tiles"])
+
+
+def _server_shown(src):
+    if src == "quote":
+        return _quote_shown(True)
+    return _shown("server" if src in ("docker", "pc") else src)
+
+
+def _ai_tile(cfg):
+    return _shown("ai")
+
+
+ai_widget.WANTED.append(_ai_tile)
+
+
+# ---------------------------------------------------------------------
+# State for web interface, API, display
+# ---------------------------------------------------------------------
+def alarm_counts():
+    return 0, 0
+
+
+def alarm_list():
+    return []
+
+
+def state():
+    """(kind, text) for the header (web) and the clock page (display); kind = ok | warn | bad | info."""
+    if not ntp_clock.is_synced():
+        return "warn", "Time not set"
+    k = sensor.view(CFG)["kind"]
+    if k in ("stale", "error"):
+        return "warn", "Room sensor does not answer"
+    if k == "fault":
+        return "warn", "Room sensor reports a fault"
+    return "ok", "Ready"
+
+
+def status():
+    kind, text = state()
+    return {"state": {"kind": kind, "text": text}}
+
+
+def data():
+    """Open read API (/api/data, no login): only the state, no settings."""
+    return status()
+
+
+# ---------------------------------------------------------------------
+# Settings
+# ---------------------------------------------------------------------
+def validate(new_cfg):
+    a = new_cfg.get("app")
+    if not isinstance(a, dict):
+        return
+    if "boards" in a:
+        a["boards"] = tiles.check_boards(a["boards"])
+    if "weather" in a:
+        a["weather"] = weather.check(a["weather"])
+    if "markets" in a:
+        a["markets"] = markets.check(a["markets"])
+    if "news" in a:
+        a["news"] = news.check(a["news"])
+    if "calendars" in a:
+        a["calendars"] = cal_google.check(a["calendars"], cal_google.items(CFG))
+    if "server" in a:
+        a["server"] = homeserver.check(a["server"])
+    if "wled" in a:
+        a["wled"] = wled.check(a["wled"])
+    if "gauge" in a:
+        a["gauge"] = gauge.check(a["gauge"])
+    if "sensor" in a:
+        s = a["sensor"]
+        if not isinstance(s, dict):
+            raise ValueError("sensor: object expected")
+        a["sensor"] = {"host": sensor.normalize_host(s.get("host")), "name": str(s.get("name") or "").strip()[:20]}
+
+
+def apply_config(cfg):
+    global CFG
+    CFG = cfg
+    _load_boards()
+
+
+def to_config(cfg):
+    pass
+
+
+# ---------------------------------------------------------------------
+# API of the application (after the login check of the web server)
+# ---------------------------------------------------------------------
+async def route(method, route, q, body, writer, headers):
+    import webserver as ws            # own module, only a name lookup
+    if method == "GET" and route == "/api/sensor":
+        v = sensor.view(CFG)
+        d = v["data"]
+        v["calibrated"] = bool(d and tiles.calibrated(d))
+        v["rating"] = sensor.rating(d["iaq"]) if v["calibrated"] else None
+        await ws.json_response(writer, v)
+        return True
+    if method == "GET" and route == "/api/server":
+        out = {}
+        for src in homeserver.SOURCES:
+            v = homeserver.view(CFG, src)
+            r = {"kind": v["kind"], "error": v["error"], "age_s": v["age_s"], "tile": _server_shown(src)}
+            x = v["data"]
+            if x is not None and src == "docker":
+                r["info"], r["n"] = "{n} of {m} running", {"n": sum(1 for c in x if c[1] == "running"), "m": len(x)}
+            elif x is not None and src in ("shopping", "todo"):
+                r["info"], r["n"] = "{n} open, {m} done", {"n": sum(1 for e in x if not e[1]), "m": sum(1 for e in x if e[1])}
+            out[src] = r
+        out["lights"], out["lights_tile"] = [], _shown("lights")
+        for e in wled.items(CFG):
+            v = wled.view(e["host"])
+            out["lights"].append({"name": e["name"], "host": e["host"], "kind": v["kind"], "error": v["error"], "data": v["data"]})
+        await ws.json_response(writer, out)
+        return True
+    if method == "GET" and route == "/api/online":
+        w = weather.view(CFG)
+        if w["data"]:
+            w["text"] = weather.describe(w["data"]["code"])[0]
+        aq = air.view(CFG)
+        aq["text"], aq["tile"] = air.rating(aq["data"]["aqi"]) if aq["data"] else "", _shown("air")
+        gw = gauge.view(CFG)
+        gw["name"], gw["tile"] = gauge.setting(CFG).get("name", ""), _shown("gauge")
+        if gw["data"]:
+            gw["data"] = {k: gw["data"][k] for k in ("v", "unit", "time", "state", "water", "chg")}
+        out = []
+        for e in markets.items(CFG):
+            v = markets.view(e["symbol"])
+            d = v["data"] or {}
+            out.append({"symbol": e["symbol"], "name": e["name"], "kind": v["kind"], "error": v["error"], "price": d.get("price"),
+                        "chg": d.get("chg"), "cur": d.get("cur", ""), "time": d.get("time")})
+        nw = []
+        for e in news.items(CFG):
+            v = news.view(e["url"])
+            nw.append({"name": e["name"], "url": e["url"], "kind": v["kind"], "error": v["error"], "count": len(v["data"] or ()),
+                       "first": v["data"][0]["title"] if v["data"] else ""})
+        cals = []
+        for e in cal_google.items(CFG):                    # never return the address
+            v = cal_google.view(e["ical_url"])
+            r = v["data"] or {}
+            cals.append({"name": e["name"], "kind": v["kind"], "error": v["error"], "age_s": v["age_s"],
+                         "count": len(r.get("events", ())), "skipped": r.get("skipped", 0)})
+        await ws.json_response(writer, {"calendars": cals, "cal_max": cal_google.MAX, "cal_tile": _shown("calendar"), "news": nw, "news_max": news.MAX, "news_tile": _shown("news"),
+                                        "warnings": dict(warnings_de.view(CFG), tile=_shown("warnings")), "air": aq, "gauge": gw, "weather": dict(w, place=CFG["app"]["weather"]["place"]), "markets": out,
+                                        "max": markets.MAX, "name_max": markets.NAME_MAX})
+        return True
+    if method == "GET" and route in ("/api/online/place", "/api/online/symbol", "/api/online/gauge"):
+        try:
+            res = await {"place": weather, "gauge": gauge}.get(route.split("/")[-1], markets).search(q.get("q"))
+        except (OSError, ValueError) as e:
+            await ws.json_response(writer, {"ok": False, "msg": str(e) if isinstance(e, ValueError) else httpc.describe(e)}, status=502)
+            return True
+        await ws.json_response(writer, {"ok": True, "results": res})
+        return True
+    if route != "/api/app":
+        return False
+    if method == "GET":
+        await ws.json_response(writer, {"boards": BOARDS, "sensor": CFG["app"]["sensor"], "server": CFG["app"]["server"], "wled": CFG["app"]["wled"], "ai": {"url": (CFG.get("ai") or {}).get("url", "")}, "types": tiles.catalog(),
+                                        "grid": {"cols": tiles.COLS, "rows": tiles.ROWS,
+                                                 "max_boards": tiles.MAX_BOARDS, "name_max": tiles.NAME_MAX}})
+        return True
+    if method == "POST":
+        d = ws.json_body(body)            # change only the sections that were sent
+        new = {"app": {k: d[k] for k in ("boards", "sensor", "weather", "markets", "news", "calendars", "server", "wled", "gauge") if k in d}}
+        try:
+            validate(new)
+            ai = None
+            if "ai" in d:                 # source of the AI tile (section "ai" of the system settings)
+                if not isinstance(d["ai"], dict):
+                    raise ValueError("ai: object expected")
+                ai = ai_widget.normalize_url(d["ai"].get("url"))[:200]
+        except ValueError as e:
+            await ws.json_response(writer, {"ok": False, "msg": str(e)}, status=400)
+            return True
+        a = CFG.setdefault("app", {})
+        old = dict(a)
+        a.update(new["app"])
+        sys_ai = CFG.setdefault("ai", {})
+        old_url = sys_ai.get("url", "")
+        if ai is not None:
+            sys_ai["url"] = ai
+        try:
+            _save_now()
+        except OSError as e:          # flash full or similar: do not accept what would be gone after a restart
+            a.update(old)
+            sys_ai["url"] = old_url
+            await ws.json_response(writer, {"ok": False, "msg": "could not be saved ({})".format(e)}, status=500)
+            return True
+        _load_boards()
+        await ws.json_response(writer, {"ok": True, "boards": BOARDS, "sensor": a["sensor"], "server": a["server"], "wled": a["wled"], "gauge": a["gauge"], "weather": a["weather"],
+                                        "markets": a["markets"], "news": a["news"],
+                                        "calendars": [{"name": e["name"]} for e in a["calendars"]], "ai": {"url": sys_ai.get("url", "")}})
+        return True
+    return False
