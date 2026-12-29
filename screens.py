@@ -37,6 +37,7 @@ except Exception:  # pragma: no cover
 
 W, H = 1280, 720
 TOP = 64                 # height of the status bar
+BAR_TEXT, BAR_CHIP = 18, 12     # status bar: y of texts and chips, so that their middle is the one of the symbols
 NAV_H = 84
 NAV_Y = H - NAV_H        # 636
 CONTENT_H = NAV_Y - TOP  # 572
@@ -155,24 +156,24 @@ def status_bar(d, cfg, name, force=False):
         return False
     _BAR["key"] = key
     d.clear_rect(0, 0, W, TOP - 2)
-    d.text(app_info.TITLE, 28, 14, disp.ACCENT, size="small", bg=disp.BLACK)
+    d.text(app_info.TITLE, 28, BAR_TEXT, disp.ACCENT, size="small", bg=disp.BLACK)
     x = 28 + d.text_width(app_info.TITLE, "small") + 20
     site = general.get("name") or ""
-    d.text((site + "  /  " if site else "") + title(name), x, 14, disp.FG_DIM, size="small", bg=disp.BLACK)
+    d.text((site + "  /  " if site else "") + title(name), x, BAR_TEXT, disp.FG_DIM, size="small", bg=disp.BLACK)
     # right: time, then from the right battery with percent, WiFi, LAN
     xr = W - 28
-    d.text_right(clock, xr, 12, disp.FG, size="small", bg=disp.BLACK)
+    d.text_right(clock, xr, BAR_TEXT, disp.FG, size="small", bg=disp.BLACK)
     xr -= d.text_width("00:00", "small") + 32  # fixed widths: the symbols stay where they are when the numbers change
     yc = (TOP - 2) // 2                        # middle of the bar; symbols around the middle
     xr -= d.text_width("100%", "small")
     if bat is not None:
-        d.text("{}%".format(bat), xr, 14, disp.FG_DIM, size="small", bg=disp.BLACK)
+        d.text("{}%".format(bat), xr, BAR_TEXT, disp.FG_DIM, size="small", bg=disp.BLACK)
     xr -= 6 + 34
     battery_icon(d, xr, yc - 8, bat, chg)
     xr -= 40
     wifi_icon(d, xr, yc - 11, wifi)
     if wifi == "ap":
-        d.text_right("AP", xr - 8, 14, disp.ACCENT, size="small", bg=disp.BLACK)
+        d.text_right("AP", xr - 8, BAR_TEXT, disp.ACCENT, size="small", bg=disp.BLACK)
         xr -= 8 + d.text_width("AP", "small")
     if lan is not None:
         xr -= 38
@@ -185,7 +186,7 @@ def status_bar(d, cfg, name, force=False):
             parts.append("{} fault{}".format(f, "s" if f != 1 else ""))
         if w:
             parts.append("{} warning{}".format(w, "s" if w != 1 else ""))
-        gfx.chip(d, xr, 10, " / ".join(parts), disp.ALERT_RED if f else disp.AMBER)
+        gfx.chip(d, xr, BAR_CHIP, " / ".join(parts), disp.ALERT_RED if f else disp.AMBER)
     d.hline(0, TOP - 1, W, disp.ACCENT_DIM)
     return True
 

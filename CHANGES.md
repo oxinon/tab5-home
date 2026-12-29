@@ -1,5 +1,9 @@
 # Changes
 
+## 0.10.5 (2026-12-29)
+
+- Status bar: clock, percentage and the other texts are in the middle of the bar, at the same height as the symbols.
+
 ## 0.10.4 (2026-12-29)
 
 - Status bar: the symbols keep their places. Before, they moved when the percentage of the battery changed its number of digits.
