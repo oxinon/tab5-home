@@ -1,5 +1,9 @@
 # Changes
 
+## 0.10.4 (2026-12-29)
+
+- Status bar: the symbols keep their places. Before, they moved when the percentage of the battery changed its number of digits.
+
 ## 0.10.3 (2026-12-28)
 
 - First public version, MIT licence. README rewritten, pictures with invented data (`pc/screens_demo.py`).

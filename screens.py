@@ -162,13 +162,12 @@ def status_bar(d, cfg, name, force=False):
     # right: time, then from the right battery with percent, WiFi, LAN
     xr = W - 28
     d.text_right(clock, xr, 12, disp.FG, size="small", bg=disp.BLACK)
-    xr -= d.text_width(clock, "small") + 32
+    xr -= d.text_width("00:00", "small") + 32  # fixed widths: the symbols stay where they are when the numbers change
     yc = (TOP - 2) // 2                        # middle of the bar; symbols around the middle
+    xr -= d.text_width("100%", "small")
     if bat is not None:
-        t = "{}%".format(bat)
-        d.text_right(t, xr, 14, disp.FG_DIM, size="small", bg=disp.BLACK)
-        xr -= d.text_width(t, "small") + 6
-    xr -= 34
+        d.text("{}%".format(bat), xr, 14, disp.FG_DIM, size="small", bg=disp.BLACK)
+    xr -= 6 + 34
     battery_icon(d, xr, yc - 8, bat, chg)
     xr -= 40
     wifi_icon(d, xr, yc - 11, wifi)
