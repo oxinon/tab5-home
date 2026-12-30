@@ -13,6 +13,7 @@ import M5  # noqa: E402
 import ai_widget  # noqa: E402
 import air  # noqa: E402
 import app  # noqa: E402
+import atom_switch  # noqa: E402
 import cal_google  # noqa: E402
 import display as disp  # noqa: E402
 import gauge  # noqa: E402
@@ -23,6 +24,8 @@ import markets  # noqa: E402
 import news  # noqa: E402
 import ntp_clock  # noqa: E402
 import quotes  # noqa: E402
+import rain  # noqa: E402
+import timers  # noqa: E402
 import screens  # noqa: E402
 import sensor  # noqa: E402
 import tiles_home  # noqa: E402
@@ -48,7 +51,8 @@ BOARDS = [
     {"name": "News", "tiles": [tile("news", 0, 0, 2, 2), tile("markets", 2, 0, 2, 2), tile("warnings", 0, 2, 2, 1), tile("air", 2, 2, 2, 1)]},
     {"name": "House", "tiles": [tile("todo", 0, 0, 1, 2), tile("lights", 1, 0, 2, 1), tile("server", 1, 1, 2, 2), tile("sensor", 3, 0, 1, 2),
                                 tile("note", 0, 2, 1, 1, heading="Bins", text="Paper on Thursday"), tile("gauge", 3, 2, 1, 1)]},
-    {"name": "More", "tiles": [tile("quote", 0, 0, 2, 2), tile("ai", 2, 0, 2, 2), tile("gauge", 0, 2, 2, 1), tile("air", 2, 2, 2, 1)]},
+    {"name": "More", "tiles": [tile("quote", 0, 0, 2, 2), tile("ai", 2, 0, 2, 2), tile("gauge", 0, 2, 2, 1), tile("switches", 2, 2, 2, 1)]},
+    {"name": "Kitchen", "tiles": [tile("timer", 0, 0, 1, 2), tile("rain", 1, 0, 2, 1), tile("scenes", 3, 0, 1, 2), tile("sensor", 1, 1, 2, 1, station=2), tile("alarm", 0, 2, 2, 1), tile("sunmoon", 2, 2, 2, 1)]},
 ]
 PLACE = {"place": "Hamburg", "lat": 53.55, "lon": 9.99}
 
@@ -94,6 +98,10 @@ async def fill(cfg):
     await put(F["pc"], a["server"]["pc"], {"cpu": 12.0, "cpu_t": 41.0, "gpu": 5.0, "gpu_t": 38.0})
     for e, (on, bri, rgb) in zip(a["wled"], ((True, 60, 0xFFB060), (False, 40, 0x4080FF))):
         await put(wled.FEEDS.setdefault(e["host"], wled.Feed()), e["host"], {"on": on, "bri": bri, "rgb": rgb})
+    for e, on in zip(a["atom"], ([True, False], [False, True])):
+        await put(atom_switch.FEEDS.setdefault(e["host"], atom_switch.Feed()), e["host"], on)
+    await put(rain.FEED, k, [(NOW - NOW % 900 + 900 * i, mm, False) for i, mm in enumerate((0, 0, 0, 0, 0, .2, .4, .9, 1.4, 1.1, .6, .3, .1, 0, 0, 0, 0, .1, .3, .2, 0, 0, 0, 0, 0, 0))])
+    timers.start("t:Pizza", "Pizza", 521, "")
     hist = [(NOW - (48 - i) * 900, 420 + abs(24 - i) * 9) for i in range(48)]
     d = {"v": 640, "unit": "cm", "time": NOW - 120, "eq": 1, "state": "Normal", "water": "ELBE", "pts": [], "hist": [], "hours": 0, "chg": None}
     gauge.extend(d, hist)
@@ -101,6 +109,8 @@ async def fill(cfg):
     await put(quotes.FEED, quotes.URL, {"text": "Well begun is half done.", "author": "Proverb"})
     sensor.STATE.update(host=a["sensor"]["host"], ok=True, error="", mono=hal.ticks_ms(),
                         data={"name": "Living room", "ok": True, "msg": "", "t": 21.4, "h": 46.0, "p": 1013.2, "iaq": 84, "conf": 100})
+    sensor.STATES[1].update(host=a["sensor2"]["host"], ok=True, error="", mono=hal.ticks_ms(), data={
+        "name": "Office", "ok": True, "msg": "", "t": 22.6, "h": 48.0, "p": 1012.9, "iaq": 91, "conf": 100, "db": 36, "vib": 3, "motion": False, "level": 0, "alarm": ""})
     ai_widget.STATE.update(url=cfg["ai"]["url"], ok=True, error="", mono=hal.ticks_ms(), data=ai_widget.parse(
         {"level": 0, "status_text": "Normal", "health": 96, "headline": "Everything is fine", "summary_source": "ki", "data_age_s": 20,
          "summary": "All rooms are between 20 and 22 degrees. The air in the living room is good. The backup container has stopped since last night; nothing else needs attention."}))
@@ -110,6 +120,7 @@ async def main():
     os.makedirs(OUT, exist_ok=True)
     ntp_clock._source, ntp_clock._ntp_ok = "pc", True
     ntp_clock.unix_time = lambda: NOW
+    ntp_clock.is_synced = lambda: True
     tiles_home._turn = tiles_more._turn = tiles_online._turn = lambda n: 0       # always the first page of a list
     ntp_clock.local_time = lambda c=None: (ntp_clock.local_time_from_epoch(NOW, (c or {}).get("general") or {}), False)
     live_state.STATE["net"] = {"mode": "sta", "ip": "192.0.2.40", "ssid": "Home", "sta_ok": True}
@@ -121,6 +132,9 @@ async def main():
         markets=[{"symbol": s, "name": n} for s, n in (("^GDAXI", "DAX"), ("^GSPC", "S&P 500"), ("EURUSD=X", "Euro"), ("BTC-USD", "Bitcoin"))],
         news=[{"name": "Town news", "url": "https://example.org/rss"}], calendars=[{"name": "Family", "ical_url": "https://example.org/private.ics"}],
         wled=[{"name": n, "host": "192.0.2.3{}:80".format(i)} for i, n in enumerate(("Shelf", "Desk"))],
+        atom=[{"host": "192.0.2.50:80", "names": ["Desk lamp", "Printer"]}, {"host": "192.0.2.51:80", "names": ["Fan", "Christmas tree"]}],
+        sensor2={"host": "192.0.2.21", "name": ""}, alarms=[{"name": "Work", "time": "06:30", "days": [0, 1, 2, 3, 4], "on": True}, {"name": "Weekend", "time": "09:00", "days": [5, 6], "on": False}],
+        scenes=[{"name": n, "do": [{"host": "192.0.2.50:80", "relay": 1, "on": on, "bri": 0}]} for n, on in (("All off", False), ("Movie", True), ("Good night", False))],
         gauge={"name": "Hamburg St. Pauli", "uuid": "d488c5cc-4de9-4631-8ce1-0db0e700b546"})
     d = disp.Display()
     d.raise_errors = True
@@ -129,6 +143,9 @@ async def main():
     for page in screens.active_screens():
         screens.draw_all(d, page, cfg)
         M5.Lcd.save_ppm("{}/{}.ppm".format(OUT, page))
+    timers.RINGING.append({"key": "t:Pizza", "name": "Pizza", "text": "Timer 12 min", "since": hal.ticks_ms()})
+    screens.ring(d, [])
+    M5.Lcd.save_ppm("{}/ring.ppm".format(OUT))
     print("OK", OUT)
 
 asyncio.run(main())

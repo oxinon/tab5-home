@@ -7,7 +7,7 @@ and a system page. Operated on the display, set up in the browser.
 |---|---|
 | ![Page with clock, weather, calendar, room sensor and shopping list](docs/home.png) | ![Page with news, markets, warnings and air quality](docs/news.png) |
 | ![Page with to-do list, lights, server, room sensor, note and water level](docs/house.png) | ![Clock page with AI status](docs/clock.png) |
-| ![Tile editor in the browser](docs/editor.png) | |
+| ![Tile editor in the browser](docs/editor.png) | ![Page with timer, rain, scenes, second sensor, alarm clock, sun and moon](docs/kitchen.png) |
 
 (All data in the pictures is made up.)
 
@@ -30,8 +30,14 @@ Every tile can have any size from 1 × 1 to 4 × 3 cells and shows more when it 
 | Water level | level, change, history of one station | [PEGELONLINE](https://www.pegelonline.wsv.de/), Germany only |
 | Quote of the day | in English, or your own quotes | [zenquotes.io](https://zenquotes.io/) or home server |
 | Note | your own text, as large as possible | tile editor |
-| Room sensor | temperature, humidity, pressure, air quality | station with a BME688, see [c6-bme688](https://github.com/oxinon/c6-bme688) |
+| Rain | from when or until when it rains, the next 6 hours | [open-meteo.com](https://open-meteo.com/) |
+| Sun and moon | rise and set, phase, next full and new moon | calculated on the device |
+| Timer | up to 8 kitchen timers, started by touch | page Timer and alarm |
+| Alarm clock | up to 4 alarms with days of the week, on and off by touch | page Timer and alarm |
+| Room sensor | temperature, humidity, pressure, air quality; also noise, vibration and motion from the room monitor | up to two stations: BME688, see [c6-bme688](https://github.com/oxinon/c6-bme688), or our room monitor on the CoreS3 |
 | Lights | switch and dim up to 4 lights by touch | [WLED](https://kno.wled.ge/) |
+| Switches | switch up to 4 relays by touch | M5Stack Atom with 2 relays, see below |
+| Scenes | set several lights and relays with one tap | page Home server |
 | Shopping list, To-do list | a tap ticks an item off | home server, see below |
 | Server | load and temperature, Docker containers | home server, see below |
 | Home AI | traffic light, headline and text | home server, see below |
@@ -47,6 +53,8 @@ tiles never show made-up values.
 - The services see your IP address and what you ask for: the place (rounded to about 1 km), the symbols and the feeds.
 - The web interface has a login and uses HTTPS. Settings and passwords are stored **without encryption** on the Tab5; whoever has it in their hands
   can read them over USB.
+- Timers and alarms ring over every page until somebody taps; the sound stops after 10 minutes. Do not rely on them for anything important: without
+  power or while the Tab5 restarts nothing rings.
 - The texts on the display are in English, the fonts have no umlauts (ä becomes ae). The web interface is in English and German.
 
 ## Firmware
@@ -76,7 +84,8 @@ with this program.
    - **System:** WiFi or LAN (LAN Module PoE, optional), time, colours, logo
    - **Dashboards:** arrange the tiles: drag them, pull the corner for the size, tap a free cell to add one
    - **Online:** place, securities, news feeds, calendars, water level
-   - **Room sensor** and **Home server:** addresses in your home network
+   - **Room sensors** and **Home server:** addresses in your home network, scenes
+   - **Timer and alarm:** names, times and volume
 
 The browser warns about the certificate, because it is self-signed.
 
@@ -97,6 +106,8 @@ answers in this form over `http://` will do. Leave the addresses empty if you ha
 | | `GET /api/defcon` | `{"ok": true, "updated": "2026-12-27T10:00:00Z", "regions": [{"name": "Europe", "value": 3.2}]}` |
 | | `GET /api/ews` | `{"ok": true, "alertLevel": "normal", "emergencyLevel": 1, "concurrentCount": 461, "baselineMean": 456.4, "asOf": "..."}` |
 | PC values | `GET /sse` | remote sensor page of AIDA64, see `parse_pc` in [homeserver.py](homeserver.py) |
+| Switches (Atom) | `GET /api/status` | `{"relay1_state": true, "relay2_state": false}` |
+| | `POST /api/toggle/1` or `/2` after a tap | changes the relay over, status 200 |
 | AI source (tile Home AI) | `GET /api/widget` | `{"level": 0, "headline": "All fine", "summary": "...", "health": 96}`, level 0 to 3, all others optional |
 
 ## On the PC

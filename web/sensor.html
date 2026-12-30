@@ -1,44 +1,44 @@
-<!-- Page (app.PAGES "SENSOR"): room sensor in the network. GET /api/sensor (values), GET/POST /api/app {sensor: {host, name}}. -->
+<!-- Page (app.PAGES "SENSOR"): up to two room sensors in the network. GET /api/sensor {stations: [...]}, GET/POST /api/app {sensor, sensor2: {host, name}}. -->
+<div id="s_cards"></div>
 <div class="card">
-<div class="cardhead"><h2>Measured values</h2><span class="pill" id="s_badge"><i>&middot;</i>&ndash;</span></div>
-<div class="mtgrid" id="s_vals"></div>
-<div class="muted" id="s_info"></div>
-</div>
-<div class="card">
-<div class="cardhead"><h2>Sensor station</h2></div>
-<div class="row">
-  <div><label for="s_host">Address (IP address or host name; empty = no sensor)</label><input id="s_host" maxlength="80" placeholder="192.168.1.20" autocapitalize="none" spellcheck="false"></div>
-  <div><label for="s_name">Name on the display (empty = name of the station)</label><input id="s_name" maxlength="20"></div>
-</div>
-<div class="hint">The device reads the station every 10 s over the network (BME688 station, <code>/api/status</code>).</div>
-<button class="primary" onclick="save()">Save</button> <span id="s_msg" class="muted"></span>
+<div class="hint">Every station is read every 10 s over the network. Two kinds are recognised automatically: a station with a BME688 (<code>/api/status</code>) and the room monitor on the CoreS3 (<code>/api/data</code>), which also measures noise, vibration and motion.</div>
+<div class="hint">On the dashboard you choose the station in the settings of the tile Room sensor.</div>
 </div>
 <script>
 const KINDS = {ok: ['ok', 'Station answers'], wait: ['', 'Waiting for the station'], nohost: ['', 'No address set'],
                fault: ['bad', 'Station answers, its sensor does not'], stale: ['warn', 'Station does not answer – last values'],
                error: ['bad', 'Station does not answer']};
-function show(s) {
+const SKEYS = ['sensor', 'sensor2'];
+$('s_cards').innerHTML = SKEYS.map((k, i) => '<div class="card"><div class="cardhead"><h2>' + esc(t('Station {n}', {n: i + 1})) + '</h2><span class="pill" id="s_badge' + i + '"><i>&middot;</i>&ndash;</span></div>' +
+  '<div class="mtgrid" id="s_vals' + i + '"></div><div class="muted" id="s_info' + i + '"></div>' +
+  '<div class="row"><div><label for="s_host' + i + '">' + esc(t('Address (IP address or host name; empty = no sensor)')) + '</label><input id="s_host' + i + '" maxlength="80" placeholder="192.168.1.20" autocapitalize="none" spellcheck="false"></div>' +
+  '<div><label for="s_name' + i + '">' + esc(t('Name on the display (empty = name of the station)')) + '</label><input id="s_name' + i + '" maxlength="20"></div></div>' +
+  '<button class="primary" onclick="save(' + i + ')">' + esc(t('Save')) + '</button> <span id="s_msg' + i + '" class="muted"></span></div>').join('');
+function show(s, i) {
   const d = s.data || {}, k = KINDS[s.kind] || ['', s.kind], learn = d.iaq != null && !s.calibrated;
-  badge($('s_badge'), k[1], k[0]);
-  $('s_vals').innerHTML = mt('Temperature', fx(d.t, 1), '°C') + mt('Humidity', fx(d.h, 0), '%') + mt('Air pressure', fx(d.p, 0), 'hPa') +
-    mt('Air quality (0–100)', fx(d.iaq, 0), learn ? t('calibrating') : (s.rating ? t(s.rating) : ''));
+  badge($('s_badge' + i), k[1], k[0]);
+  $('s_vals' + i).innerHTML = s.kind === 'nohost' ? '' : mt('Temperature', fx(d.t, 1), '°C') + mt('Humidity', fx(d.h, 0), '%') + mt('Air pressure', fx(d.p, 0), 'hPa') +
+    mt('Air quality (0–100)', fx(d.iaq, 0), learn ? t('calibrating') : (s.rating ? t(s.rating) : '')) +
+    (d.db != null ? mt('Noise', fx(d.db, 0), 'dB') : '') + (d.vib != null ? mt('Vibration', fx(d.vib, 1), 'mg') : '') + (d.motion != null ? mt('Motion', t(d.motion ? 'yes' : 'no'), '') : '');
   const p = [];
   if (d.name) p.push(d.name);
+  if (d.alarm) p.push(t(d.alarm));
   if (s.age_s != null) p.push(dur(s.age_s));
   if (d.conf != null) p.push(t('Calibration {n} %', {n: fmt(d.conf, 0)}));
   if (s.error) p.push(t(s.error));
-  $('s_info').textContent = p.join(' · ');
+  $('s_info' + i).textContent = p.join(' · ');
 }
 async function poll() {
-  if (!document.hidden) { try { show(await getJSON('/api/sensor')); } catch (e) { badge($('s_badge'), 'No connection to the device', 'bad'); } }
+  if (!document.hidden) { try { (await getJSON('/api/sensor')).stations.forEach(show); } catch (e) { badge($('s_badge0'), 'No connection to the device', 'bad'); } }
 }
-async function save() {
-  const r = await postJSON('/api/app', {sensor: {host: $('s_host').value.trim(), name: $('s_name').value.trim()}});
-  if (r.ok) { $('s_host').value = r.data.sensor.host; $('s_name').value = r.data.sensor.name; $('s_msg').textContent = t('Saved – active immediately.'); setTimeout(poll, 1500); }
-  else $('s_msg').textContent = t('Error while saving: {e}', {e: r.data.msg || '?'});
+function fill(i, s) { $('s_host' + i).value = s.host; $('s_name' + i).value = s.name; }
+async function save(i) {
+  const r = await postJSON('/api/app', {[SKEYS[i]]: {host: $('s_host' + i).value.trim(), name: $('s_name' + i).value.trim()}});
+  if (r.ok) { fill(i, r.data[SKEYS[i]]); $('s_msg' + i).textContent = t('Saved – active immediately.'); setTimeout(poll, 2500); }
+  else $('s_msg' + i).textContent = t('Error while saving: {e}', {e: t(r.data.msg || '?')});
 }
 (async () => {
-  try { const d = await getJSON('/api/app'); $('s_host').value = d.sensor.host; $('s_name').value = d.sensor.name; } catch (e) { }
+  try { const d = await getJSON('/api/app'); SKEYS.forEach((k, i) => fill(i, d[k])); } catch (e) { }
   poll(); setInterval(poll, 5000);
 })();
 headerLoop();

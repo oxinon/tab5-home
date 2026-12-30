@@ -25,6 +25,7 @@ import hal
 import perf
 import live_state
 import ntp_clock
+import timers
 import app
 import ai_widget
 import app_info
@@ -675,6 +676,47 @@ def draw_all(d, name, cfg):
     status_bar(d, cfg, name, force=True)
     draw_screen(d, name, cfg)
     nav_bar(d, name)
+
+
+# ---------------------------------------------------------------------
+# Timer or alarm rings: picture over every page
+# ---------------------------------------------------------------------
+RING_BUTTONS = (("SNOOZE 5 MIN", (60, 400, 560, 260)), ("STOP", (660, 400, 560, 260)))
+RING_BLIND_MS = 600                  # a touch meant for the page before does not stop the alarm
+_RING = [None, 0]                    # what is drawn, since when
+
+
+def ring(d, taps):
+    """Every round of the display loop. -> "on" while something rings, "end" once afterwards (draw the page again), None"""
+    r = timers.RINGING[0] if timers.RINGING else None
+    if r is not None and r is _RING[0]:
+        while taps:
+            x, y = taps.pop(0)
+            if hal.ticks_diff(hal.ticks_ms(), _RING[1]) < RING_BLIND_MS:
+                continue
+            for label, b in RING_BUTTONS:
+                if gfx.hit(b, x, y, pad=0):
+                    timers.answer(label != "STOP")
+                    taps[:] = []
+                    break
+        return "on"
+    if r is None:
+        if _RING[0] is None:
+            return None
+        _RING[0] = None
+        return "end"
+    del taps[:]
+    _RING[0], _RING[1] = r, hal.ticks_ms()
+    d.clear(disp.BLACK)
+    name = ai_widget.to_ascii(r["name"])
+    size = "huge" if d.text_width(name, "huge") <= 1200 else "large"
+    d.text_centered(name, W // 2, 110, disp.ACCENT, size=size, bg=disp.BLACK)
+    d.text_centered(_fit(d, ai_widget.to_ascii(r["text"]), "medium", 1200), W // 2, 260, disp.FG, size="medium", bg=disp.BLACK)
+    for label, (x, y, w, h) in RING_BUTTONS:
+        fill = disp.ACCENT if label == "STOP" else disp.BUTTON
+        d.round_rect(x, y, x + w, y + h, 24, fill)
+        d.text_middle(label, x + w // 2, y + h // 2, gfx.ink(fill) if label == "STOP" else disp.FG, size="medium")
+    return "on"
 
 
 def touch(name, x, y, cfg):

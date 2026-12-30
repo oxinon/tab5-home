@@ -325,6 +325,14 @@ async def display_task(d, cfg):
         await asyncio.sleep_ms(50)
         now = time.ticks_ms()
 
+        ringing = screens.ring(d, TAPS)          # timer or alarm clock: covers every page
+        if ringing:
+            if ringing == "end":
+                d.clear(disp.BLACK)
+                await show()
+            last_switch = last_draw = now
+            continue
+
         dc = cfg.get("display", {})
         if disp.set_theme(dc.get("theme")):
             d.clear(disp.BLACK)

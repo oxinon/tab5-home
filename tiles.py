@@ -11,6 +11,8 @@ New tile type: write a drawing function and enter it in TYPES.
                                otherwise draw only what has changed (clear nothing -> no flicker)
   touch(x, y, cfg, st)         optional: touch in the tile -> True = handled (draw the values again)
   opts                         defaults of the settings; the type of the default is checked (bool, int, str)
+  choices                      {setting: (values)} to choose from a list
+  ticks                        optional: function -> True = draw the values again every second
   long                         {setting: characters} for long texts (several lines in the editor), otherwise at most STR_MAX
 draw_board draws the area of the tile (CARD). Fonts on the device: ASCII only (ai_widget.to_ascii).
 """
@@ -144,6 +146,8 @@ def _sensor_foot(v, dd):
         return "Station does not answer", disp.ALERT_RED
     if kind == "fault":
         return "Sensor: " + v["error"], disp.ALERT_RED
+    if dd.get("alarm"):                                  # the room monitor reports noise, vibration or a shock
+        return dd["alarm"], disp.ALERT_RED if dd["level"] >= 2 else disp.AMBER
     q = dd["iaq"]
     if q is None:
         return "", disp.FG_DIM
@@ -160,24 +164,40 @@ def _air_color(q):
     return disp.UP if q >= 60 else (disp.AMBER if q >= 40 else disp.ALERT_RED)
 
 
+def _extras(dd):
+    """What only the room monitor measures -> [(label, value)]"""
+    m = dd.get("motion")
+    return [e for e in (("Noise dB", None if dd.get("db") is None else _v(dd["db"], "{:.0f}")), ("Vibr. mg", None if dd.get("vib") is None else _v(dd["vib"], "{:.0f}")),
+                        ("Motion", None if m is None else ("yes" if m else "no"))) if e[1] is not None]
+
+
 def draw_sensor(d, bx, opt, cfg, st):
     x, y, w, h = bx
-    v = sensor.view(cfg)
+    n = 1 if opt.get("station") == 2 else 0
+    v = sensor.view(cfg, n)
     dd = v["data"] or {"name": "", "t": None, "h": None, "p": None, "iaq": None, "conf": None}
-    name = ai_widget.to_ascii((((cfg.get("app") or {}).get("sensor")) or {}).get("name")) or dd["name"] or "Room"
+    name = ai_widget.to_ascii(sensor.setting(cfg, n).get("name")) or dd["name"] or "Room"
     fg = disp.FG if v["kind"] == "ok" else disp.FG_FAINT
     air = _air_color(dd["iaq"]) if v["kind"] == "ok" and calibrated(dd) else disp.FG_FAINT
     ix, iw = x + 20, w - 40
     if slot(d, st, "name", name.upper(), ix, y + 14, iw, disp.ACCENT):
         yield
     foot, fcol = _sensor_foot(v, dd)
+    more = _extras(dd)
     t, hum = _v(dd["t"], "{:.1f}"), _v(dd["h"], "{:.0f}")
     p, q = _v(dd["p"], "{:.0f}"), _v(dd["iaq"], "{:.0f}")
     cells = (("Humidity %", hum, fg), ("Pressure hPa", p, fg), ("Air 0-100", q, air))
     if w >= 2 * CELL_W and h >= 2 * CELL_H:              # large: temperature at the top, three values below
         tw = d.text_width(t, "huge")
+        rx = ix + 340                                    # on the right of the temperature: noise, vibration, motion
+        for i in range(3):
+            label, val = more[i] if i < len(more) else ("", "")
+            if slot(d, st, "xl%d" % i, label, rx, y + 62 + i * 36, 130, disp.FG_DIM):
+                yield
+            if slot(d, st, "xv%d" % i, val, rx + 135, y + 62 + i * 36, ix + iw - rx - 135, fg):
+                yield
         if slot(d, st, "t", t, ix, y + 58, tw, fg, "huge"):
-            d.clear_rect(ix + tw, y + 58, iw - tw, _LINE["huge"], gfx.CARD)
+            d.clear_rect(ix + tw, y + 58, rx - ix - tw, _LINE["huge"], gfx.CARD)
             d.text("C", ix + tw + 14, y + 68, disp.FG_DIM, size="medium", bg=gfx.CARD)
             yield
         cw = iw // 3
@@ -198,15 +218,30 @@ def draw_sensor(d, bx, opt, cfg, st):
         if slot(d, st, "t", t + " C" if dd["t"] is not None else t, ix, y + 48, iw, fg, "large"):
             yield
         if h >= 2 * CELL_H:                              # tall: values below each other
-            for i, (label, val, col) in enumerate(cells):
-                yy = y + 130 + i * 44
+            step = 36 if more else 44
+            if st.get("step") != step:                   # other rows: clear them once
+                st["step"] = step
+                for k in [k for k in st if k[:1] in "lv" and k[1:].isdigit()]:
+                    del st[k]
+                for y0 in range(y + 130, y + h - 40, 80):
+                    d.clear_rect(ix, y0, iw, min(80, y + h - 40 - y0), gfx.CARD)
+                    yield
+            for i, (label, val, col) in enumerate(cells + tuple((a, b, fg) for a, b in more[:2])):
+                yy = y + 130 + i * step
                 if slot(d, st, "l%d" % i, label, ix, yy, iw - 80, disp.FG_DIM):
                     yield
                 if slot(d, st, "v%d" % i, val, x + w - 90, yy, 70, col):
                     yield
         elif slot(d, st, "h", "Humidity {} %".format(hum) if dd["h"] is not None else "", ix, y + 106, iw, disp.FG_DIM if fg == disp.FG else fg):
             yield
-    if slot(d, st, "foot", foot, ix, y + h - 38, iw, fcol):
+    fw = iw
+    if w >= 2 * CELL_W and h < 2 * CELL_H and more:      # flat: the additional values at the bottom right
+        fw = iw // 2 - 10
+        if slot(d, st, "more", "   ".join("{} {}".format(*e) for e in more[:2]), ix + iw // 2, y + h - 38, iw - iw // 2, fg if v["kind"] != "ok" else disp.FG_DIM):
+            yield
+    elif st.pop("more", None):
+        st.pop("foot", None)
+    if slot(d, st, "foot", foot, ix, y + h - 38, fw, fcol):
         yield
 
 
@@ -282,7 +317,8 @@ def draw_ai(d, bx, opt, cfg, st):
 TYPES = {
     "clock": {"title": "Clock", "draw": draw_clock, "size": (2, 1), "opts": {"seconds": True},
               "labels": {"seconds": "Show seconds"}},
-    "sensor": {"title": "Room sensor", "draw": draw_sensor, "size": (2, 2), "opts": {}, "source": "/sensor"},
+    "sensor": {"title": "Room sensor", "draw": draw_sensor, "size": (2, 2), "opts": {"station": 1},
+               "labels": {"station": "Station"}, "choices": {"station": (1, 2)}, "source": "/sensor"},
     "ai": {"title": "Home AI", "draw": draw_ai, "size": (2, 2), "opts": {}, "source": "ai"},
 }
 
@@ -290,7 +326,7 @@ TYPES = {
 def catalog():
     """Tile types for the web interface (without functions)."""
     return [{"type": k, "title": v["title"], "size": v.get("size", (1, 1)), "opts": dict(v["opts"]),
-             "labels": v.get("labels", {}), "long": v.get("long", {}), "source": v.get("source", "")} for k, v in sorted(TYPES.items())]
+             "labels": v.get("labels", {}), "choices": v.get("choices", {}), "long": v.get("long", {}), "source": v.get("source", "")} for k, v in sorted(TYPES.items())]
 
 
 # ---------------------------------------------------------------------
@@ -313,6 +349,8 @@ def _check_opts(kind, opt, what):
         v = opt.get(k, dflt)
         if type(v) is not type(dflt):
             raise ValueError("{}: option {} has the wrong type".format(what, k))
+        if k in TYPES[kind].get("choices", {}) and v not in TYPES[kind]["choices"][k]:
+            raise ValueError("{}: option {} is out of range".format(what, k))
         out[k] = v.strip()[:TYPES[kind].get("long", {}).get(k, STR_MAX)] if isinstance(v, str) else v
     return out
 
@@ -401,4 +439,8 @@ def touch_board(index, board, cfg, y0, x, y):
 
 
 def shows_seconds(board):
-    return any(t["type"] == "clock" and t["opt"].get("seconds", True) for t in board["tiles"])
+    for t in board["tiles"]:
+        f = TYPES[t["type"]].get("ticks")
+        if f() if f else (t["type"] == "clock" and t["opt"].get("seconds", True)):
+            return True
+    return False

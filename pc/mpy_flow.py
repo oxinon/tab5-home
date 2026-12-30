@@ -56,6 +56,12 @@ import gauge
 import json
 import quotes
 import wled
+import atom_switch
+import hal
+import ntp_clock
+import rain
+import scenes
+import timers
 import ics
 import markets
 import ntp_clock
@@ -171,6 +177,65 @@ for step in ("empty", "values", "outage"):
         asyncio.run(wled.send("192.0.2.40:80", lamp, lamp))
         assert not wled.COMMANDS and wled.view("192.0.2.40:80")["data"] == {"on": True, "bri": 50, "rgb": 0xFFA000}, wled.view("192.0.2.40:80")
 
+        cfg["app"]["atom"] = atom_switch.check([{"host": "192.0.2.50", "names": ["Süd", ""]}, {"host": "192.0.2.51"}])
+        REL = [True, False]
+
+        async def rget(*a):
+            return {"relay1_state": REL[0], "relay2_state": REL[1]}
+
+        async def rpost(h, path, *a):
+            REL[int(path[-1]) - 1] ^= True
+        asyncio.run(atom_switch.fetch("192.0.2.50:80", rget))
+        asyncio.run(atom_switch.fetch("192.0.2.51:80", bad))
+        assert atom_switch.command(cfg, "192.0.2.50:80", 1) and not atom_switch.command(cfg, "192.0.2.50:80", 2)
+        asyncio.run(atom_switch.send("192.0.2.50:80", 1, rpost, rget))
+        assert not atom_switch.COMMANDS and not any(REL) and atom_switch.view("192.0.2.50:80", 1)["data"] is False
+
+        cfg["app"]["scenes"] = scenes.check([{"name": "Aus", "do": [{"host": "192.0.2.40", "on": False}, {"host": "192.0.2.50", "relay": 1, "on": True}]}])
+        assert scenes.command(cfg, "Aus") and scenes.state(cfg, cfg["app"]["scenes"][0]) == "run"
+        wled.COMMANDS.clear()
+        atom_switch.COMMANDS.clear()
+        cfg["app"]["alarms"] = timers.check_alarms([{"name": "Früh", "time": "6:30", "days": [0, 1], "on": True}])
+
+        async def monitor(url, *a):
+            if url.endswith("/api/status"):
+                raise sensor.httpc.HTTPError("HTTP 401")
+            return {"sensors": [{"slot": 1, "name": "Room", "ok": True, "temp_c": 22.6, "humidity": 48.6}], "noise": {"ok": True, "db": 36.2}, "alarms": {"shock": {"active": True}}}
+        cfg["app"]["sensor2"]["host"] = "192.0.2.31"
+        asyncio.run(sensor.fetch("192.0.2.31", monitor, 1))
+        assert sensor.view(cfg, 1)["data"]["alarm"] == "Shock" and sensor.view(cfg, 1)["data"]["db"] == 36.2
+        NOW = int(ntp_clock.unix_time())
+
+        async def rn(*a):
+            return {"minutely_15": {"time": [NOW + 900 * (i + 1) for i in range(26)], "precipitation": [0, 0.3] * 13, "snowfall": [0] * 26}}
+        asyncio.run(rain.fetch(weather.key(cfg), rn))
+        assert rain.summary(rain.ahead(rain.view(cfg)["data"], NOW))[0] == "dry"
+        synced, ntp_clock.is_synced = ntp_clock.is_synced, lambda: True
+        with open(config_store.path(timers.FILE), "w") as f:         # nothing left over from the last run
+            f.write("[]")
+        timers.load()
+        timers.restore()
+        timers.tap_timer(cfg, "Pizza")
+        timers.store()
+        timers.RUN.clear()
+        timers.load()
+        timers.restore()
+        assert 715 < timers.left("t:Pizza") <= 721, timers.RUN
+        for full in (True, False):
+            for kind in ("timer", "sunmoon", "rain", "alarm"):
+                cfg["app"]["boards"] = [{"name": "Z", "tiles": [{"type": kind, "x": 0, "y": 0, "w": 2, "h": 2}, {"type": kind, "x": 2, "y": 0, "w": 1, "h": 2}, {"type": kind, "x": 3, "y": 0, "w": 1, "h": 1}]}]
+                app.apply_config(cfg)
+                screens.draw_screen(d, "board1", cfg, full)
+        timers.start("t:x", "Ei", 0, "Timer")
+        timers.tick(cfg)
+        TAPS = []
+        assert screens.ring(d, TAPS) == "on"
+        screens._RING[1] = hal.ticks_add(hal.ticks_ms(), -1000)
+        TAPS.append((900, 500))
+        assert screens.ring(d, TAPS) == "on" and screens.ring(d, TAPS) == "end" and not timers.RINGING
+        timers.RUN.clear()
+        ntp_clock.is_synced = synced
+
         async def aq(*a):
             return {"current": {"european_aqi": 38, "pm2_5": 9.1, "pm10": None, "birch_pollen": 12.0, "grass_pollen": 0.0}}
         asyncio.run(air.fetch(weather.key(cfg), aq))
@@ -187,7 +252,7 @@ for step in ("empty", "values", "outage"):
         gd = gauge.view(cfg)["data"]
         assert gd["chg"] == 4 and len(gd["pts"]) == 10 and homeserver.view(cfg, "quote")["data"]["text"] == "Gruen ist gut", gd
         assert air.view(cfg)["data"]["pollen"][0] == ("Birch", 12.0), air.view(cfg)
-    for kind in ("sensor", "ai", "weather", "markets", "news", "warnings", "calendar", "shopping", "todo", "server", "lights", "air", "note", "gauge", "quote", "defcon", "ews"):
+    for kind in ("sensor", "ai", "weather", "markets", "news", "warnings", "calendar", "shopping", "todo", "server", "lights", "switches", "scenes", "timer", "alarm", "sunmoon", "rain", "air", "note", "gauge", "quote", "defcon", "ews"):
         for w, h in ((1, 1), (2, 1), (1, 2), (2, 2), (4, 3)):
             cfg["app"]["boards"] = [{"name": "T", "tiles": [{"type": kind, "x": 0, "y": 0, "w": w, "h": h}]}]
             app.apply_config(cfg)

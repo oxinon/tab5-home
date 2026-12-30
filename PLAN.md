@@ -3,7 +3,7 @@
 ## Done
 
 Clock, room sensor, home AI, weather, markets, news, official warnings, Google Calendar, shopping list, to-do list, server
-with Docker containers, outdoor air quality, lights (WLED), note, water level, quote of the day, DEFCON, early warning (EWS).
+with Docker containers, outdoor air quality, lights (WLED), switches (Atom), scenes, timer, alarm clock, rain, sun and moon, second room sensor (CoreS3 room monitor), note, water level, quote of the day, DEFCON, early warning (EWS).
 
 ## Next
 
@@ -11,5 +11,6 @@ with Docker containers, outdoor air quality, lights (WLED), note, water level, q
 
 ## Later
 
+- [ ] Waste collection calendar (tomorrow: paper), from the iCal file of the collector.
 - [ ] Home Assistant: show values, switch devices. Postponed on 2026-12-27, there is no Home Assistant server yet.
 - [ ] Display font with umlauts. Postponed on 2026-12-27, no priority: the display will probably be used in English.

@@ -1,0 +1,59 @@
+<!-- Page (app.PAGES "TIMER"): GET/POST /api/app {timers: [{name, min}], alarms: [{name, time, days, on}], alarm_volume}; GET /api/timers (running), POST {volume} = test sound. -->
+<div class="card">
+<div class="cardhead"><h2>Timers</h2></div>
+<div class="res" style="overflow-x:auto"><table class="data" id="t_tab"><tbody></tbody></table></div>
+<button class="primary" onclick="saveTimers()">Save</button> <span id="t_msg" class="muted"></span>
+<div class="hint">Name and minutes of up to eight timers. On the display, a tap starts a timer and another tap stops it. When the time is up, the Tab5 rings on every page until you tap.</div>
+<div class="muted" id="t_run"></div>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Alarm clock</h2></div>
+<div id="a_list"></div>
+<button class="primary" onclick="saveAlarms()">Save</button> <span id="a_msg" class="muted"></span>
+<div class="hint">Leave the time empty to delete an alarm. Without a day of the week it rings once and then switches itself off. Alarms ring even without a tile; the clock of the Tab5 has to be set.</div>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Volume</h2></div>
+<label for="v_vol">Volume of timer and alarm clock: <span id="v_txt" data-noi18n></span></label>
+<input type="range" id="v_vol" min="5" max="100" step="5" oninput="volText()">
+<button class="primary" onclick="saveVolume()">Save</button> <button onclick="testSound()">Test sound</button> <span id="v_msg" class="muted"></span>
+</div>
+<script>
+const N_T = 8, N_A = 4, DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], range = n => Array.from({length: n}, (_, i) => i);
+document.querySelector('#t_tab tbody').innerHTML = range(N_T).map(i => '<tr><td><input id="t_n' + i + '" maxlength="12" placeholder="' + esc(t('Name')) + '" aria-label="' + esc(t('Name')) +
+  '" data-noi18n></td><td><input id="t_m' + i + '" type="number" min="1" max="1440" step="1" placeholder="' + esc(t('Minutes')) + '" aria-label="' + esc(t('Minutes')) + '" data-noi18n></td></tr>').join('');
+$('a_list').innerHTML = range(N_A).map(i => '<div class="row" style="align-items:center;margin-bottom:10px"><div><input id="a_t' + i + '" type="time" aria-label="' + esc(t('Time')) + '"></div><div><input id="a_n' + i +
+  '" maxlength="12" placeholder="' + esc(t('Name')) + '" aria-label="' + esc(t('Name')) + '" data-noi18n></div><div>' + DAYS.map((d, k) => '<label class="check" style="display:inline-block;margin-right:10px"><input type="checkbox" id="a_d' + i + k + '"> ' +
+  esc(t(d)) + '</label>').join('') + '</div><div><label class="check"><input type="checkbox" id="a_o' + i + '"> ' + esc(t('Alarm is on')) + '</label></div></div>').join('');
+function setTimers(l) { for (let i = 0; i < N_T; i++) { $('t_n' + i).value = l[i] ? l[i].name : ''; $('t_m' + i).value = l[i] ? l[i].min : ''; } }
+function setAlarms(l) {
+  for (let i = 0; i < N_A; i++) {
+    const a = l[i];
+    $('a_t' + i).value = a ? a.time : ''; $('a_n' + i).value = a ? a.name : ''; $('a_o' + i).checked = a ? a.on : true;
+    for (let k = 0; k < 7; k++) $('a_d' + i + k).checked = !!a && a.days.includes(k);
+  }
+}
+function volText() { $('v_txt').textContent = $('v_vol').value + ' %'; }
+async function send(what, id, set) {
+  const r = await postJSON('/api/app', what);
+  if (r.ok) set(r.data);
+  $(id).textContent = r.ok ? t('Saved – active immediately.') : t('Error while saving: {e}', {e: t(r.data.msg || '?')});
+}
+const saveTimers = () => send({timers: range(N_T).map(i => ({name: $('t_n' + i).value.trim(), min: Number($('t_m' + i).value)})).filter(e => e.name || e.min)}, 't_msg', d => setTimers(d.timers));
+const saveAlarms = () => send({alarms: range(N_A).filter(i => $('a_t' + i).value).map(i => ({time: $('a_t' + i).value.slice(0, 5), name: $('a_n' + i).value.trim(), on: $('a_o' + i).checked,
+  days: range(7).filter(k => $('a_d' + i + k).checked)}))}, 'a_msg', d => setAlarms(d.alarms));
+const saveVolume = () => send({alarm_volume: +$('v_vol').value}, 'v_msg', () => 0);
+async function testSound() { const r = await postJSON('/api/timers', {volume: +$('v_vol').value}); $('v_msg').textContent = r.ok ? '' : t(r.data.msg || '?'); }
+async function poll() {
+  if (document.hidden) return;
+  try {
+    const d = await getJSON('/api/timers');
+    $('t_run').textContent = d.ringing.map(n => n + ': ' + t('rings')).concat(d.running.map(r => r.name + ': ' + Math.floor(r.left / 60) + ':' + String(r.left % 60).padStart(2, '0'))).join(' · ');
+  } catch (e) { }
+}
+(async () => {
+  try { const d = await getJSON('/api/app'); setTimers(d.timers); setAlarms(d.alarms); $('v_vol').value = d.alarm_volume; volText(); } catch (e) { }
+  poll(); setInterval(poll, 3000);
+})();
+headerLoop();
+</script>

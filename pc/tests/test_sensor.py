@@ -22,7 +22,8 @@ RAW = {"device_name": "Büro", "bme680": {"ok": True, "temperature": 21.44, "hum
 @pytest.fixture(autouse=True)
 def _fresh():
     def reset():
-        sensor.STATE.update(host="", ok=None, data=None, error="", mono=None)
+        for s in sensor.STATES:
+            s.update(host="", ok=None, data=None, error="", mono=None, path=None)
         ai_widget.STATE.update(url="", ok=None, data=None, error="", mono=None)
     reset()
     yield
@@ -101,10 +102,10 @@ def test_sensor_api(demo):
     assert st == 200 and json.loads(body)["sensor"] == {"host": "192.0.2.30", "name": "Küche"} and saved
     assert json.dumps(app.BOARDS) == before
     _fetch(RAW)
-    d = json.loads(request("GET", "/api/sensor", ck)[2])
+    d = json.loads(request("GET", "/api/sensor", ck)[2])["stations"][0]
     assert d["kind"] == "ok" and d["calibrated"] is True and d["rating"] == "Excellent"
     _fetch(dict(RAW, iaq=dict(RAW["iaq"], confidence=12.0)))
-    d = json.loads(request("GET", "/api/sensor", ck)[2])
+    d = json.loads(request("GET", "/api/sensor", ck)[2])["stations"][0]
     assert d["calibrated"] is False and d["rating"] is None            # still learning: no rating
     assert request("POST", "/api/app", ck, {"sensor": {"host": "https://x"}})[0] == 400
     assert request("GET", "/api/sensor", secure=True)[0] == 401
@@ -182,3 +183,73 @@ def test_tiles_stay_inside(demo, monkeypatch, kind, w, h):
     monkeypatch.setattr(d, "text", lambda s, x, y, *a, **k: (chk(x, y, 1, tiles._LINE.get(k.get("size"), 24)), text(s, x, y, *a, **k)))
     _draw(cfg, d=d)
     assert not bad
+
+
+MONITOR = {"schema": "core2-sensorhub.data/1", "device": "Room Monitor",
+           "sensors": [{"slot": 1, "name": "Room", "ok": True, "temp_c": 22.62, "humidity": 48.6, "pressure_hpa": 997.7, "iaq_score": 84.8, "iaq_confidence": 100.0},
+                       {"slot": 2, "name": "Outdoor", "ok": True, "temp_c": 3.0}],
+           "noise": {"ok": True, "db": 36.2}, "motion": {"vibration": {"rms_mg": 9.66}}, "camera": {"enabled": True, "ok": True, "motion": False},
+           "alarms": {"level": 0, "noise": {"level": 0}, "vibration": {"level": 0}, "shock": {"active": False}}}
+
+
+def test_parse_monitor():
+    d = sensor.parse(MONITOR)
+    assert (d["t"], d["h"], d["p"], d["iaq"], d["db"], d["vib"], d["motion"], d["alarm"]) == (22.62, 48.6, 997.7, 84.8, 36.2, 9.66, False, "")
+    d = sensor.parse(dict(MONITOR, alarms={"noise": {"level": 1}, "vibration": {"level": 2}}, camera={"enabled": False, "motion": None}, noise=None))
+    assert (d["level"], d["alarm"], d["motion"], d["db"]) == (2, "Vibration: alarm", None, None)
+    assert sensor.parse(dict(MONITOR, alarms={"shock": {"active": True}}))["alarm"] == "Shock"
+    bad = dict(MONITOR, sensors=[dict(MONITOR["sensors"][0], ok=False, msg="gone")])
+    assert sensor.parse(bad)["t"] is None and sensor.parse(bad)["msg"] == "gone" and sensor.parse(bad)["db"] == 36.2
+    for x in ({"sensors": []}, {"sensors": [{"slot": 2}]}):
+        with pytest.raises(ValueError):
+            sensor.parse(x)
+
+
+def test_kind_is_recognised(demo):
+    """The monitor wants a login on /api/status: the other address is found and remembered, station 1 is not touched"""
+    cfg, _ = demo
+    cfg["app"]["sensor2"]["host"] = "192.0.2.31"
+    asked = []
+
+    async def get(url, *a):
+        asked.append(url[17:])
+        if url.endswith("/api/status"):
+            raise sensor.httpc.HTTPError("HTTP 401")
+        return MONITOR
+    for _ in range(2):
+        asyncio.run(sensor.fetch("192.0.2.31", get, 1))
+    assert asked == ["/api/status", "/api/data", "/api/data"]
+    assert sensor.view(cfg, 1)["data"]["db"] == 36.2 and sensor.view(cfg)["kind"] == "nohost"
+
+    async def none(url, *a):
+        raise sensor.httpc.HTTPError("HTTP 404 " + url[-5:])
+    asyncio.run(sensor.fetch("192.0.2.31", none, 1))
+    assert sensor.view(cfg, 1)["kind"] == "stale" and app.state()[0] == "warn"
+
+
+@pytest.mark.parametrize("w,h", SIZES)
+def test_monitor_tile(demo, w, h):
+    cfg, _ = demo
+    cfg["app"]["sensor2"]["host"] = "192.0.2.31"
+    cfg["app"]["boards"] = [{"name": "A", "tiles": [{"type": "sensor", "x": 0, "y": 0, "w": w, "h": h, "opt": {"station": 2}}]}]
+    app.apply_config(cfg)
+
+    async def get(url, *a):
+        return dict(MONITOR, noise={"ok": True, "db": db})
+    db = 36.2
+    d = disp.Display()
+    _draw(cfg, d=d)
+    asyncio.run(sensor.fetch("192.0.2.31", get, 1))
+    tx = " ".join(_draw(cfg, False, d))
+    assert "22.6" in tx and ("36" in tx) == ((w, h) != (1, 1)) and _draw(cfg, False, d) == []
+    db = 71
+    asyncio.run(sensor.fetch("192.0.2.31", get, 1))
+    tx = _draw(cfg, False, d)
+    assert len(tx) == (0 if (w, h) == (1, 1) else 1), tx
+
+
+def test_station_choice(demo):
+    t = {"type": "sensor", "x": 0, "y": 0, "w": 1, "h": 1}
+    assert tiles.check_boards([{"tiles": [t]}])[0]["tiles"][0]["opt"] == {"station": 1}
+    with pytest.raises(ValueError):
+        tiles.check_boards([{"tiles": [dict(t, opt={"station": 3})]}])

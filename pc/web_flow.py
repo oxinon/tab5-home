@@ -69,13 +69,13 @@ async def homeserver(c, g):
     """Page Home server against a small imitated server."""
     async def answer(r, w):
         path = (await r.readline()).split()[1].decode()
-        body = {"/json/state": '{"on":true,"bri":128}', "/api/shopping-list": '{"ok":true,"items":[{"text":"Butter","done":false},{"text":"Brot","done":true}]}'}.get(path, "<html>")
+        body = {"/json/state": '{"on":true,"bri":128}', "/api/status": '{"relay1_state":true,"relay2_state":false}', "/api/shopping-list": '{"ok":true,"items":[{"text":"Butter","done":false},{"text":"Brot","done":true}]}'}.get(path, "<html>")
         w.write(("HTTP/1.0 200 OK\r\n\r\n" + body).encode())
         await w.drain()
         w.close()
     srv = await asyncio.start_server(answer, "127.0.0.1", 0)
     old = await (await c.request.get(B + "/api/app")).json()
-    await c.request.post(B + "/api/app", data={"boards": [{"name": "N", "tiles": [{"type": "shopping", "x": 0, "y": 0, "w": 1, "h": 1}, {"type": "todo", "x": 1, "y": 0, "w": 1, "h": 1}, {"type": "lights", "x": 2, "y": 0, "w": 1, "h": 1}]}]})
+    await c.request.post(B + "/api/app", data={"boards": [{"name": "N", "tiles": [{"type": "shopping", "x": 0, "y": 0, "w": 1, "h": 1}, {"type": "todo", "x": 1, "y": 0, "w": 1, "h": 1}, {"type": "lights", "x": 2, "y": 0, "w": 1, "h": 1}, {"type": "switches", "x": 3, "y": 0, "w": 1, "h": 1}]}]})
     await g.goto(B + "/server")
     await g.fill("#h_host", "http://127.0.0.1:%d/x" % srv.sockets[0].getsockname()[1])
     await g.fill("#h_pc", "")
@@ -83,13 +83,78 @@ async def homeserver(c, g):
     await g.fill("#l_n0", "Regal")
     await g.fill("#l_h0", "127.0.0.1:%d" % srv.sockets[0].getsockname()[1])
     await g.click("button[onclick='saveLights()']")
+    await g.fill("#a_h0", "127.0.0.1:%d" % srv.sockets[0].getsockname()[1])
+    await g.fill("#a_n00", "Lampe")
+    await g.fill("#a_n01", "Drucker")
+    await g.click("button[onclick='saveSwitches()']")
+    await g.wait_for_function("/Lampe an · Drucker aus/.test(document.getElementById('a_s0').textContent)", timeout=15000)
     await g.wait_for_function("/an 50 %/.test(document.getElementById('l_s0').textContent)", timeout=15000)
     await g.wait_for_function("/1 offen, 1 erledigt/.test(document.querySelector('[data-src=shopping]').textContent)", timeout=15000)
     await g.wait_for_function("/kein JSON/.test(document.querySelector('[data-src=todo]').textContent)", timeout=15000)
     assert "Keine Adresse" in await g.inner_text("[data-src=pc]")
+    await g.click("#z_add")
+    await g.fill("#z_n0", "Alles aus")
+    await g.select_option("#z_0_0", "b25")
+    await g.select_option("#z_0_2", "0")
+    await g.click("button[onclick='saveScenes()']")
+    await g.wait_for_function("/Gespeichert/.test(document.getElementById('z_msg').textContent)")
+    do = (await (await c.request.get(B + "/api/app")).json())["scenes"][0]["do"]
+    assert [(a["relay"], a["on"], a["bri"]) for a in do] == [(0, True, 25), (2, False, 0)], do
+    await g.click("#z_add")
+    await g.click("button[onclick='saveScenes()']")
+    await g.wait_for_function("/Name fehlt/.test(document.getElementById('z_msg').textContent)")
+    await g.click("button[onclick='delScene(1)']")
+    assert await g.input_value("#z_n0") == "Alles aus" and await g.input_value("#z_0_0") == "b25"
     if SHOTS:
         await g.screenshot(path=os.path.join(SHOTS, "server.png"), full_page=True)
-    await c.request.post(B + "/api/app", data={"boards": old["boards"], "server": {"host": "", "pc": ""}, "wled": []})
+    await c.request.post(B + "/api/app", data={"boards": old["boards"], "server": {"host": "", "pc": ""}, "wled": [], "atom": [], "scenes": []})
+    srv.close()
+
+
+async def times(c, g):
+    """Pages Timer and Room sensors."""
+    await g.goto(B + "/timer")
+    await g.wait_for_function("document.getElementById('t_n0').value !== ''")
+    await g.fill("#t_n4", "Brot")
+    await g.fill("#t_m4", "45")
+    await g.click("button[onclick='saveTimers()']")
+    await g.wait_for_function("/Gespeichert/.test(document.getElementById('t_msg').textContent)")
+    await g.fill("#a_t0", "06:30")
+    await g.fill("#a_n0", "Arbeit")
+    for k in range(5):
+        await g.check("#a_d0%d" % k)
+    await g.click("button[onclick='saveAlarms()']")
+    await g.wait_for_function("/Gespeichert/.test(document.getElementById('a_msg').textContent)")
+    a = await (await c.request.get(B + "/api/app")).json()
+    assert a["timers"][4] == {"name": "Brot", "min": 45} and a["alarms"] == [{"name": "Arbeit", "time": "06:30", "days": [0, 1, 2, 3, 4], "on": True}], a["alarms"]
+    await g.fill("#t_m4", "0")
+    await g.click("button[onclick='saveTimers()']")
+    await g.wait_for_function("/ganze Zahl/.test(document.getElementById('t_msg').textContent)")
+    await g.click("button[onclick='testSound()']")
+    if SHOTS:
+        await g.screenshot(path=os.path.join(SHOTS, "timer.png"), full_page=True)
+    await g.set_viewport_size({"width": 390, "height": 840})
+    assert await g.evaluate("document.documentElement.scrollWidth") <= 391
+    if SHOTS:
+        await g.screenshot(path=os.path.join(SHOTS, "timer_m.png"), full_page=True)
+    await g.set_viewport_size({"width": 1300, "height": 950})
+    await c.request.post(B + "/api/app", data={"alarms": []})
+
+    async def answer(r, w):
+        path = (await r.readline()).split()[1].decode()
+        body = ('200 OK', '{"sensors":[{"slot":1,"name":"Room","ok":true,"temp_c":22.6,"humidity":48}],"noise":{"ok":true,"db":36.2},"motion":{"vibration":{"rms_mg":9.6}},"camera":{"enabled":true,"ok":true,"motion":false}}') \
+            if path == "/api/data" else ("401 Unauthorized", "{}")
+        w.write("HTTP/1.0 {}\r\n\r\n{}".format(*body).encode())
+        await w.drain()
+        w.close()
+    srv = await asyncio.start_server(answer, "127.0.0.1", 0)
+    await g.goto(B + "/sensor")
+    await g.fill("#s_host1", "127.0.0.1:%d" % srv.sockets[0].getsockname()[1])
+    await g.click("button[onclick='save(1)']")
+    await g.wait_for_function("/22,6/.test(document.getElementById('s_vals1').textContent) && /Lärm/.test(document.getElementById('s_vals1').textContent)", timeout=15000)
+    if SHOTS:
+        await g.screenshot(path=os.path.join(SHOTS, "sensor.png"), full_page=True)
+    await c.request.post(B + "/api/app", data={"sensor2": {"host": "", "name": ""}})
     srv.close()
 
 
@@ -108,6 +173,7 @@ async def sources(c, g):
     await g.click("[data-ai]")
     await g.wait_for_function("/Keine Adresse/.test(document.querySelector('#p_ai_note').textContent)")
     await homeserver(c, g)
+    await times(c, g)
     await g.goto(B + "/")
     await g.click('[data-tile="1"]')
     await g.click('.bpanel a[href="/online"]')
@@ -232,7 +298,7 @@ async def flow(pw):
         assert 0 <= s["y"] and s["y"] + s["height"] <= 800, "Speichern ist nicht im Bild"
         if SHOTS:
             await g.screenshot(path=SHOTS + "/editor_phone.png")
-        assert not errs, errs
+        assert len(errs) == 2 and all("400" in e for e in errs), errs        # the two wrong inputs in homeserver() and times()
         await br.close()
 
 

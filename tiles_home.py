@@ -1,10 +1,12 @@
-"""Tiles from the home network: shopping list, to-do list (a tap ticks off), server (homeserver.py), lights (wled.py).
-They add themselves to tiles.TYPES. st["hits"] remembers for touch() what is drawn where."""
+"""Tiles from the home network: shopping list, to-do list (a tap ticks off), server (homeserver.py), lights (wled.py),
+switches (atom_switch.py), scenes (scenes.py). They add themselves to tiles.TYPES. st["hits"] remembers for touch() what is drawn where."""
 
 import ai_widget
+import atom_switch
 import display as disp
 import gfx
 import homeserver
+import scenes
 import wled
 from ai_widget import to_ascii
 from tiles import CELL_H, CELL_W, TYPES, slot
@@ -299,8 +301,104 @@ def touch_lights(x, y, cfg, st):
     return False
 
 
+
+def rows(d, bx, st, title, entries, empty, bw=84):
+    """One row per entry: dot, name, button. More columns if the rows are not enough; what does not fit is counted in the title.
+    entry = (key, name, addition for wide rows, colour of the name, colour of the dot, label, area, colour of the label)"""
+    x, y, w, h = bx
+    ix, iw = x + 20, w - 40
+    wide = w >= 2 * CELL_W
+    top, avail = y + 50, h - 58
+    per = avail // LAMP
+    cols = w // CELL_W if len(entries) > per else 1
+    n = min(len(entries), per * cols)
+    hidden = len(entries) - n
+    if _head(d, st, title + (" (+{})".format(hidden) if hidden else ""), False, ix, y, iw):
+        yield
+    keys = [e[0] for e in entries]
+    if st.get("keys") != keys:
+        st["keys"], st["hits"] = keys, {}
+        st.pop("note", None)
+        for k in list(st):
+            if k[:2] == "r_":
+                del st[k]
+        for y0 in range(top, top + avail, 80):
+            d.clear_rect(ix, y0, iw, min(80, top + avail - y0), gfx.CARD)
+            yield
+    yield from _swap_note(d, st, "" if entries else empty + (" (web UI)" if wide else ""), disp.FG_DIM, ix, top, iw, avail)
+    if not n:
+        return
+    rh = min(80, avail // ((n + cols - 1) // cols))
+    bh = min(54, rh - 8)
+    cw = (iw + 24) // cols                                                  # 24 px between two columns
+    for i, (key, name, extra, ncol, dot, label, fill, ink) in enumerate(entries[:n]):
+        cx, cy = ix + i % cols * cw, top + i // cols * rh
+        xr = cx + cw - 24 - bw
+        st["hits"][i] = (xr - 6, cy, bw + 12, rh, key)
+        if st.get("r_d%d" % i) != dot:
+            st["r_d%d" % i] = dot
+            d.circle_fill(cx + 11, cy + rh // 2, 11, dot)
+            yield
+        if slot(d, st, "r_n%d" % i, to_ascii(name) + (to_ascii(extra) if wide and cols == 1 else ""), cx + 34, cy + (rh - 28) // 2, xr - cx - 44, ncol):
+            yield
+        if st.get("r_b%d" % i) != (label, fill, ink):
+            st["r_b%d" % i] = (label, fill, ink)
+            _button(d, (xr, cy + (rh - bh) // 2, bw, bh), label, fill, ink)
+            yield
+
+
+def row_hit(x, y, st):
+    """Key of the entry whose button was touched, or None"""
+    for hx, hy, hw, hh, key in (st.get("hits") or {}).values():
+        if hx <= x < hx + hw and hy <= y < hy + hh:
+            return key
+    return None
+
+
+def look(on, pending=False):
+    """Area and text colour of a button"""
+    if on and not pending:
+        return disp.ACCENT, gfx.ink(disp.ACCENT)
+    return gfx.CARD_LINE, disp.ACCENT if pending else disp.FG_DIM
+
+
+def draw_switches(d, bx, opt, cfg, st):
+    out = []
+    for name, host, relay in atom_switch.relays(cfg):
+        v = atom_switch.view(host, relay)
+        on, live = v["data"], v["kind"] == "ok"
+        off = v["kind"] in ("error", "stale")
+        out.append(((host, relay, name), name, ": offline" if off else "", disp.ALERT_RED if off or v["failed"] else (disp.FG if live else disp.FG_DIM),
+                    disp.UP if on and live else disp.FG_FAINT, "--" if on is None else ("ON" if on else "OFF")) + look(on and live, v["pending"]))
+    yield from rows(d, bx, st, "SWITCHES", out, "No switch set")
+
+
+def touch_switches(x, y, cfg, st):
+    k = row_hit(x, y, st)
+    return k is not None and atom_switch.command(cfg, k[0], k[1])
+
+
+SCENE = {"none": "--", "run": "...", "bad": "SET", "on": "ON", "off": "SET"}
+
+
+def draw_scenes(d, bx, opt, cfg, st):
+    out = []
+    for s in scenes.items(cfg):
+        k = scenes.state(cfg, s)
+        out.append((s["name"], s["name"], {"bad": ": not all switched", "none": ": no device left"}.get(k, ""), disp.ALERT_RED if k == "bad" else (disp.FG_DIM if k == "none" else disp.FG),
+                    disp.UP if k == "on" else disp.FG_FAINT, SCENE[k]) + look(k == "on", k == "run"))
+    yield from rows(d, bx, st, "SCENES", out, "No scene set")
+
+
+def touch_scenes(x, y, cfg, st):
+    k = row_hit(x, y, st)
+    return k is not None and scenes.command(cfg, k)
+
+
 TYPES["shopping"] = {"title": "Shopping list", "draw": _list_tile("shopping", "SHOPPING", "Nothing to buy"), "size": (1, 2), "opts": {}, "source": "/server", "touch": _list_touch("shopping")}
 TYPES["todo"] = {"title": "To-do list", "draw": _list_tile("todo", "TO DO", "Nothing to do"), "size": (2, 2), "opts": {}, "source": "/server", "touch": _list_touch("todo")}
 TYPES["server"] = {"title": "Server", "draw": draw_server, "size": (2, 1), "opts": {"ignore": ""},
                    "labels": {"ignore": "Containers not to show (separated by commas)"}, "source": "/server"}
 TYPES["lights"] = {"title": "Lights (WLED)", "draw": draw_lights, "size": (2, 1), "opts": {}, "source": "/server", "touch": touch_lights}
+TYPES["switches"] = {"title": "Switches (Atom)", "draw": draw_switches, "size": (1, 1), "opts": {}, "source": "/server", "touch": touch_switches}
+TYPES["scenes"] = {"title": "Scenes", "draw": draw_scenes, "size": (1, 2), "opts": {}, "source": "/server", "touch": touch_scenes}

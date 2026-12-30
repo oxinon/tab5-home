@@ -200,8 +200,8 @@ async def beep_series(tones=TEST_TONES, gap_ms=1500):
         await sleep_ms(ms + gap_ms)
 
 
-def beep(freq=2200, ms=180):
-    """Short tone from the speaker (M5Unified plays in the background). -> True if it plays. Nothing on the PC."""
+def beep(freq=2200, ms=180, volume=None):
+    """Short tone from the speaker (M5Unified plays in the background), volume 1-255 or None = as it is. -> True if it plays. Nothing on the PC."""
     BEEP["n"] += 1
     if not IS_DEVICE:
         BEEP["last"] = "pc"
@@ -214,9 +214,9 @@ def beep(freq=2200, ms=180):
         if not spk.isRunning():
             BEEP["not_running"] += 1         # only count: tone() starts it itself
         vol = spk.getVolume()
-        if not vol:
-            spk.setVolume(BEEP_VOLUME)
-            vol = BEEP_VOLUME
+        if not vol or volume and vol != volume:
+            vol = volume or BEEP_VOLUME
+            spk.setVolume(vol)
         BEEP["volume"] = vol
         spk.tone(freq, ms)
         if not spk.isPlaying():

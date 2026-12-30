@@ -11,7 +11,9 @@ Rule: nothing blocks longer than ~20 ms at a time (one asyncio loop for display,
 
 import ai_widget
 import air
+import atom_switch
 import cal_google
+import hal
 import homeserver
 import gauge
 import httpc
@@ -19,11 +21,15 @@ import markets
 import news
 import ntp_clock
 import quotes
+import rain
+import scenes
 import sensor
 import tiles
 import tiles_home  # noqa: F401  (shopping list, to-do, server)
 import tiles_more  # noqa: F401  (note, water level, quote, DEFCON, EWS)
+import tiles_time  # noqa: F401  (timer, alarm clock, sun and moon)
 import tiles_online  # noqa: F401  (adds weather and markets to tiles.TYPES)
+import timers
 import warnings_de
 import weather
 import wled
@@ -31,7 +37,7 @@ import wled
 DEFAULT_CONFIG = {
     "boards": [                   # 1-6 dashboards; structure and limits: tiles.check_boards
         {"name": "Home", "tiles": [{"type": "clock", "x": 0, "y": 0, "w": 2, "h": 1, "opt": {"seconds": True}},
-                                   {"type": "sensor", "x": 0, "y": 1, "w": 2, "h": 2, "opt": {}},
+                                   {"type": "sensor", "x": 0, "y": 1, "w": 2, "h": 2, "opt": {"station": 1}},
                                    {"type": "ai", "x": 2, "y": 0, "w": 2, "h": 3, "opt": {}}]},
         {"name": "Online", "tiles": [{"type": "weather", "x": 0, "y": 0, "w": 2, "h": 3, "opt": {}},
                                      {"type": "markets", "x": 2, "y": 0, "w": 2, "h": 3, "opt": {}}]},
@@ -44,8 +50,14 @@ DEFAULT_CONFIG = {
     "calendars": [],                          # cal_google.py: [{"name", "ical_url"}], the address is secret
     "server": {"host": "", "pc": ""},     # homeserver.py: Magic Mirror, AIDA service; empty = off
     "wled": [],                               # wled.py: lights [{"name", "host"}]
+    "atom": [],                               # atom_switch.py: boards with two relays [{"host", "names": [2]}]
     "gauge": {"name": "Hamburg St. Pauli", "uuid": "d488c5cc-4de9-4631-8ce1-0db0e700b546"},      # gauge.py: measuring station; empty = off
-    "sensor": {"host": "", "name": ""},      # station with BME688 (sensor.py); empty host = no sensor
+    "scenes": [],                             # scenes.py: [{"name", "do": [...]}]
+    "timers": [{"name": "Tea", "min": 4}, {"name": "Eggs", "min": 6}, {"name": "Pizza", "min": 12}, {"name": "Laundry", "min": 90}],     # timers.py
+    "alarms": [],                             # timers.py: [{"name", "time", "days", "on"}]
+    "alarm_volume": 60,                       # percent
+    "sensor": {"host": "", "name": ""},      # station with BME688 or room monitor (sensor.py); empty host = no sensor
+    "sensor2": {"host": "", "name": ""},     # second station
 }
 FREE_KEYS = ()
 SECRET_KEYS = ("ical_url",)
@@ -60,11 +72,14 @@ PAGES = [
      "icon": '<rect x="3.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="4.5" rx="1.2"/>'
              '<rect x="13.5" y="11" width="7" height="9.5" rx="1.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.2"/>'},
     {"key": "SENSOR", "path": "/sensor", "file": "sensor.html",
-     "title": "Room sensor", "sub": "BME688 station in the network", "menu_sub": "Address and values",
+     "title": "Room sensors", "sub": "Up to two stations in the network", "menu_sub": "Addresses and values",
      "icon": '<path d="M10 13.5V5a2 2 0 0 1 4 0v8.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/><circle cx="12" cy="17" r="1.2"/>'},
     {"key": "SERVER", "path": "/server", "file": "server.html",
-     "title": "Home server", "sub": "Shopping list, to-do list, server, lights", "menu_sub": "Lists, server, lights",
+     "title": "Home server", "sub": "Lists, server, lights, switches, scenes", "menu_sub": "Lists, lights, scenes",
      "icon": '<rect x="4" y="4.5" width="16" height="6" rx="1.2"/><rect x="4" y="13.5" width="16" height="6" rx="1.2"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/>'},
+    {"key": "TIMER", "path": "/timer", "file": "timer.html",
+     "title": "Timer and alarm", "sub": "Kitchen timers and alarm clock", "menu_sub": "Kitchen timers, alarm clock",
+     "icon": '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M4 5.5 6.5 3.5M20 5.5 17.5 3.5"/>'},
     {"key": "ONLINE", "path": "/online", "file": "online.html",
      "title": "Online", "sub": "Weather, air, warnings, calendar, markets and news", "menu_sub": "Weather, calendar, news",
      "icon": '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 2.6 3 14.4 0 17M12 3.5c-3 2.6-3 14.4 0 17"/>'},
@@ -101,7 +116,7 @@ def boot_lines(cfg):
 def setup(cfg, save_now):
     global CFG, _save_now
     CFG = cfg
-    _save_now = save_now
+    _save_now = timers.SAVE[0] = save_now
     _load_boards()
 
 
@@ -111,7 +126,9 @@ def tasks(cfg):
     return [sensor.run(get), weather.run(get), markets.run(get),      # Data sources of the tiles
             news.run(get, lambda: _shown("news")), warnings_de.run(get, lambda: _shown("warnings")),
             cal_google.run(get, lambda: _shown("calendar")), homeserver.run(get, _server_shown),
-            air.run(get, lambda: _shown("air")), wled.run(get, lambda: _shown("lights")),
+            air.run(get, lambda: _shown("air")), wled.run(get, lambda: _shown("lights") or _shown("scenes")),
+            atom_switch.run(get, lambda: _shown("switches") or _shown("scenes")),
+            rain.run(get, lambda: _shown("rain")), timers.run(get),
             gauge.run(get, lambda: _shown("gauge")), quotes.run(lambda: _quote_shown(False))]
 
 
@@ -152,10 +169,10 @@ def state():
     """(kind, text) for the header (web) and the clock page (display); kind = ok | warn | bad | info."""
     if not ntp_clock.is_synced():
         return "warn", "Time not set"
-    k = sensor.view(CFG)["kind"]
-    if k in ("stale", "error"):
+    kinds = [sensor.view(CFG, n)["kind"] for n in (0, 1)]
+    if "stale" in kinds or "error" in kinds:
         return "warn", "Room sensor does not answer"
-    if k == "fault":
+    if "fault" in kinds:
         return "warn", "Room sensor reports a fault"
     return "ok", "Ready"
 
@@ -191,13 +208,25 @@ def validate(new_cfg):
         a["server"] = homeserver.check(a["server"])
     if "wled" in a:
         a["wled"] = wled.check(a["wled"])
+    if "atom" in a:
+        a["atom"] = atom_switch.check(a["atom"])
     if "gauge" in a:
         a["gauge"] = gauge.check(a["gauge"])
-    if "sensor" in a:
-        s = a["sensor"]
+    if "scenes" in a:
+        a["scenes"] = scenes.check(a["scenes"])
+    if "timers" in a:
+        a["timers"] = timers.check_timers(a["timers"])
+    if "alarms" in a:
+        a["alarms"] = timers.check_alarms(a["alarms"])
+    if "alarm_volume" in a:
+        a["alarm_volume"] = timers.check_volume(a["alarm_volume"])
+    for k in sensor.KEYS:
+        if k not in a:
+            continue
+        s = a[k]
         if not isinstance(s, dict):
             raise ValueError("sensor: object expected")
-        a["sensor"] = {"host": sensor.normalize_host(s.get("host")), "name": str(s.get("name") or "").strip()[:20]}
+        a[k] = {"host": sensor.normalize_host(s.get("host")), "name": str(s.get("name") or "").strip()[:20]}
 
 
 def apply_config(cfg):
@@ -216,11 +245,27 @@ def to_config(cfg):
 async def route(method, route, q, body, writer, headers):
     import webserver as ws            # own module, only a name lookup
     if method == "GET" and route == "/api/sensor":
-        v = sensor.view(CFG)
-        d = v["data"]
-        v["calibrated"] = bool(d and tiles.calibrated(d))
-        v["rating"] = sensor.rating(d["iaq"]) if v["calibrated"] else None
-        await ws.json_response(writer, v)
+        out = []
+        for n in (0, 1):
+            v = sensor.view(CFG, n)
+            d = v["data"]
+            v["calibrated"] = bool(d and tiles.calibrated(d))
+            v["rating"] = sensor.rating(d["iaq"]) if v["calibrated"] else None
+            out.append(v)
+        await ws.json_response(writer, {"stations": out})
+        return True
+    if route == "/api/timers":
+        if method == "POST":                                # "Test sound" with the volume that is set in the browser
+            try:
+                vol = timers.check_volume(ws.json_body(body).get("volume"))
+            except ValueError as e:
+                await ws.json_response(writer, {"ok": False, "msg": str(e)}, status=400)
+                return True
+            hal.beep(timers.TONES[0][0], 800, vol * 255 // 100)
+            await ws.json_response(writer, {"ok": True})
+            return True
+        await ws.json_response(writer, {"running": [{"name": r["name"], "left": timers.left(k)} for k, r in timers.RUN.items()],
+                                        "ringing": [r["name"] for r in timers.RINGING]})
         return True
     if method == "GET" and route == "/api/server":
         out = {}
@@ -237,6 +282,10 @@ async def route(method, route, q, body, writer, headers):
         for e in wled.items(CFG):
             v = wled.view(e["host"])
             out["lights"].append({"name": e["name"], "host": e["host"], "kind": v["kind"], "error": v["error"], "data": v["data"]})
+        out["switches"], out["switches_tile"] = [], _shown("switches")
+        for e in atom_switch.items(CFG):
+            v = [atom_switch.view(e["host"], i) for i in (1, 2)]
+            out["switches"].append({"host": e["host"], "names": e["names"], "kind": v[0]["kind"], "error": v[0]["error"], "data": [x["data"] for x in v]})
         await ws.json_response(writer, out)
         return True
     if method == "GET" and route == "/api/online":
@@ -281,13 +330,15 @@ async def route(method, route, q, body, writer, headers):
     if route != "/api/app":
         return False
     if method == "GET":
-        await ws.json_response(writer, {"boards": BOARDS, "sensor": CFG["app"]["sensor"], "server": CFG["app"]["server"], "wled": CFG["app"]["wled"], "ai": {"url": (CFG.get("ai") or {}).get("url", "")}, "types": tiles.catalog(),
+        await ws.json_response(writer, {"boards": BOARDS, "sensor": CFG["app"]["sensor"], "sensor2": CFG["app"]["sensor2"], "scenes": CFG["app"]["scenes"],
+                                        "timers": CFG["app"]["timers"], "alarms": CFG["app"]["alarms"], "alarm_volume": CFG["app"]["alarm_volume"],
+                                        "server": CFG["app"]["server"], "wled": CFG["app"]["wled"], "atom": CFG["app"]["atom"], "ai": {"url": (CFG.get("ai") or {}).get("url", "")}, "types": tiles.catalog(),
                                         "grid": {"cols": tiles.COLS, "rows": tiles.ROWS,
                                                  "max_boards": tiles.MAX_BOARDS, "name_max": tiles.NAME_MAX}})
         return True
     if method == "POST":
         d = ws.json_body(body)            # change only the sections that were sent
-        new = {"app": {k: d[k] for k in ("boards", "sensor", "weather", "markets", "news", "calendars", "server", "wled", "gauge") if k in d}}
+        new = {"app": {k: d[k] for k in ("boards", "sensor", "sensor2", "scenes", "timers", "alarms", "alarm_volume", "weather", "markets", "news", "calendars", "server", "wled", "atom", "gauge") if k in d}}
         try:
             validate(new)
             ai = None
@@ -313,7 +364,8 @@ async def route(method, route, q, body, writer, headers):
             await ws.json_response(writer, {"ok": False, "msg": "could not be saved ({})".format(e)}, status=500)
             return True
         _load_boards()
-        await ws.json_response(writer, {"ok": True, "boards": BOARDS, "sensor": a["sensor"], "server": a["server"], "wled": a["wled"], "gauge": a["gauge"], "weather": a["weather"],
+        await ws.json_response(writer, {"ok": True, "boards": BOARDS, "sensor": a["sensor"], "sensor2": a["sensor2"], "scenes": a["scenes"], "timers": a["timers"],
+                                        "alarms": a["alarms"], "alarm_volume": a["alarm_volume"], "server": a["server"], "wled": a["wled"], "atom": a["atom"], "gauge": a["gauge"], "weather": a["weather"],
                                         "markets": a["markets"], "news": a["news"],
                                         "calendars": [{"name": e["name"]} for e in a["calendars"]], "ai": {"url": sys_ai.get("url", "")}})
         return True

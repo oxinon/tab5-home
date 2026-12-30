@@ -9,10 +9,12 @@ the values. touch() -> True if the page handles the tap; "full" = draw the page 
 
 import ai_widget
 import app
+import atom_switch
 import hal
 import homeserver
 import screens
 import tiles
+import timers
 import wled
 
 ORDER = []
@@ -54,3 +56,5 @@ def shows_seconds(name):
 app.ON_BOARDS.append(sync)
 homeserver.ON_CHANGE.append(_refresh)
 wled.ON_CHANGE.append(_refresh)
+atom_switch.ON_CHANGE.append(_refresh)
+timers.ON_CHANGE.append(_refresh)

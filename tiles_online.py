@@ -1,5 +1,5 @@
 """Tiles with data from the internet: weather (weather.py), markets (markets.py), news
-(news.py), official warnings (warnings_de.py), Google Calendar (cal_google.py), outdoor air (air.py). They add themselves to tiles.TYPES."""
+(news.py), official warnings (warnings_de.py), Google Calendar (cal_google.py), outdoor air (air.py), rain (rain.py). They add themselves to tiles.TYPES."""
 
 import air
 import cal_google
@@ -10,6 +10,7 @@ import ics
 import markets
 import news
 import ntp_clock
+import rain
 import warnings_de
 import weather
 from ai_widget import to_ascii
@@ -571,3 +572,78 @@ def draw_air(d, bx, opt, cfg, st):
 TYPES["air"] = {"title": "Air quality outdoors", "draw": draw_air, "size": (2, 1), "opts": {}, "source": "/online"}
 TYPES["weather"] = {"title": "Weather", "draw": draw_weather, "size": (2, 2), "opts": {}, "source": "/online"}
 TYPES["markets"] = {"title": "Markets", "draw": draw_markets, "size": (2, 2), "opts": {}, "source": "/online"}
+
+
+# ---------------------------------------------------------------------
+# Tile: rain of the next hours
+# ---------------------------------------------------------------------
+def _rain_text(v, cfg):
+    """-> (label, large text, colour, line at the bottom, its colour, steps)"""
+    kind = v["kind"]
+    if kind != "ok" and v["data"] is None:
+        t = {"none": ("No place set (web UI)", disp.FG_DIM), "wait": ("Loading ...", disp.FG_DIM)}.get(kind, ("Weather service: no answer", disp.ALERT_RED))
+        return t[0], "--", disp.FG_FAINT, "", disp.FG_DIM, []
+    steps = rain.ahead(v["data"], ntp_clock.unix_time())
+    if not steps:
+        return "Old data", "--", disp.FG_FAINT, "", disp.FG_DIM, []
+    state, at, snow = rain.summary(steps)
+    what = "Snow" if snow else "Rain"
+    hours = max(1, len(steps) * rain.STEP // 3600)
+    foot = ("Old data ({} min)".format((v["age_s"] or 0) // 60), disp.AMBER) if kind == "stale" else ("{:.1f} mm in {} h".format(sum(p[1] for p in steps), hours), disp.FG_DIM)
+    fg = disp.FG if kind == "ok" else disp.FG_FAINT
+    wet = DROP if kind == "ok" else fg
+    if at is None:
+        return ("{} for at least".format(what), "{} h".format(hours), wet) + foot + (steps,) if state == "wet" else ("No rain for", "{} h".format(hours), fg) + foot + (steps,)
+    return ("{} {}".format(what, "until" if state == "wet" else "from"), _when(at, cfg)[:5], wet) + foot + (steps,)
+
+
+def draw_rain(d, bx, opt, cfg, st):
+    x, y, w, h = bx
+    ix, iw = x + 20, w - 40
+    label, big, col, foot, fcol, steps = _rain_text(rain.view(cfg), cfg)
+    wide, high = w >= 2 * CELL_W, h >= 2 * CELL_H
+    if slot(d, st, "name", "RAIN", ix, y + 14, iw, disp.ACCENT):
+        yield
+    tw = iw // 2 - 20 if wide and not high else iw
+    if slot(d, st, "label", label, ix, y + 46, tw, disp.FG_DIM):
+        yield
+    if slot(d, st, "big", big, ix, y + 74, tw, col, "large"):
+        yield
+    if wide and not high:
+        gx, gy, gw, gh = ix + iw // 2, y + 50, iw - iw // 2, h - 92
+    else:
+        gx, gy, gw, gh = ix, y + (168 if high else 130), iw, h - (208 if high else 144)
+    if (wide or high) and slot(d, st, "foot", foot, ix, y + (h - 38 if not high else 130), tw, fcol):
+        yield
+    gw -= gw % 24
+    sig = (steps[0][0], steps[-1][0], sum(p[1] for p in steps), len(steps), col) if steps else None
+    if st.get("bars") != sig:
+        st["bars"] = sig
+        for y0 in range(gy, gy + gh, 80):
+            d.clear_rect(gx, y0, gw, min(80, gy + gh - y0), gfx.CARD)
+            yield
+        if steps:
+            top = max(1.0, max(p[1] for p in steps))                        # full height = at least 1 mm in 15 min
+            bw = gw // 24
+            for i, (_t, mm, snow) in enumerate(steps):
+                bh = int((gh - 3) * mm / top + .5) if mm >= rain.WET else 0
+                if bh:
+                    d.rect(gx + i * bw, gy + gh - 3 - max(2, bh), bw - 2, max(2, bh), (SNOW if snow else DROP) if fcol != disp.AMBER else disp.FG_FAINT, fill=True)
+                if i % 8 == 7:
+                    yield
+            d.rect(gx, gy + gh - 2, bw * 24 - 2, 2, gfx.CARD_LINE, fill=True)
+            yield
+    if wide or high:                                                        # start and end under the bars
+        a, b = (_when(steps[0][0] - rain.STEP, cfg)[:5], _when(steps[-1][0], cfg)[:5]) if steps else ("", "")
+        ew = d.text_width(b, "small") if b else 0
+        if slot(d, st, "from", a, gx, y + h - 38, 90, disp.FG_FAINT):
+            yield
+        if st.get("to") != b:
+            st["to"] = b
+            d.clear_rect(gx + gw - 100, y + h - 38, 100, 32, gfx.CARD)
+            if b:
+                d.text(b, gx + gw - ew, y + h - 38, disp.FG_FAINT, size="small", bg=gfx.CARD)
+            yield
+
+
+TYPES["rain"] = {"title": "Rain", "draw": draw_rain, "size": (2, 1), "opts": {}, "source": "/online"}

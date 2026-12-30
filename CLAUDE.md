@@ -15,9 +15,14 @@ shared with our other Tab5 programs: fix bugs there as well. Firmware: https://g
   and never in responses, messages or logs. Measured on the Tab5: 203 KB in 0.9 s, longest step 95 ms (handshake).
 - Measuring via raw REPL: after `asyncio.new_event_loop()` also recreate `httpc._TLS_LOCK`, otherwise HTTPS waits forever for a
   fetch that Ctrl+C has aborted (looks like a freeze).
-- `homeserver.py`, `wled.py` + `tiles_home.py`: lists, server, lights in the home network. Write only after a touch. Never re-encode lists with
+- `homeserver.py`, `wled.py`, `atom_switch.py` + `tiles_home.py`: lists, server, lights, relays in the home network. Write only after a touch. Never re-encode lists with
   `json.dumps` (MicroPython destroys emojis), use `split_items`. Never change the real list for testing: use a stub.
 - `gauge.py`, `quotes.py` + `tiles_more.py`: water level, quote, note, DEFCON, EWS. EWS only via the Magic Mirror (600 KB directly).
+- `sensor.py`: two stations, two kinds (`/api/status`, room monitor `/api/data`). `rain.py`: open-meteo in 15 min steps.
+- `timers.py`: timers and alarm clock, `tick()` every 200 ms. `screens.ring` draws the picture while something rings, called first in every round of
+  `main.display_task`. `scenes.py` only sets targets in `wled.COMMANDS` and `atom_switch.COMMANDS`.
+- `astro.py`: sun and moon. The device calculates with 32 bit floats: never multiply days since 2000 by large factors, use `_lin`.
+- Tiles made of rows with a button: `tiles_home.rows` and `row_hit`. Tiles that count: `ticks` in `TYPES`.
 - Touch: `touch(x, y, cfg, st)` in `TYPES`; `st["hits"]` records what is drawn where. Tappable items at least ~54 px high.
 - `PLAN.md`: roadmap, update it with every tile.
 - `sensor.py`: room sensor data source, pattern for further sources (`STATE`, `view`, `fetch`, `run`).

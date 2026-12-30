@@ -9,6 +9,7 @@ import pytest
 import M5
 import air
 import app
+import atom_switch
 import display as disp
 import hal
 import homeserver as hs
@@ -69,7 +70,7 @@ def _fresh(monkeypatch):
     def reset():
         for f in hs.FEEDS.values():
             f._reset(None)
-        for d in (hs.PENDING, hs.FAILED, wled.FEEDS, wled.COMMANDS, wled.FAILED):
+        for d in (hs.PENDING, hs.FAILED, wled.FEEDS, wled.COMMANDS, wled.FAILED, atom_switch.FEEDS, atom_switch.COMMANDS, atom_switch.FAILED):
             d.clear()
         air.FEED._reset(None)
     reset()
@@ -294,16 +295,19 @@ def test_air_rating():
     assert [air.rating(q) for q in (0, 20, 21, 60, 61, 100, 101)] == ["Good", "Good", "Fair", "Moderate", "Poor", "Very poor", "Extremely poor"]
 
 
-@pytest.mark.parametrize("kind", ["shopping", "lights", "air"])
+@pytest.mark.parametrize("kind", ["shopping", "lights", "switches", "air"])
 @pytest.mark.parametrize("w,h", SIZES)
 def test_drawing_stays_inside(demo, monkeypatch, kind, w, h):
     cfg, _ = demo
     _setup(cfg, kind, w, h, server={"host": "s:1", "pc": ""}, wled=[{"name": "Lampe im Zimmer", "host": "l%d:80" % i} for i in range(4)],
+           atom=[{"host": "a%d:80" % i, "names": ["Schalter im Flur", "Mitternachtslamp"]} for i in range(2)],
            weather={"place": "Neustadt an der Weinstrasse und mehr", "lat": 50, "lon": 7})
     raw = json.dumps({"ok": True, "items": [{"text": "Langer Eintrag " * 6, "done": i > 25} for i in range(40)]}).encode()
     asyncio.run(hs.fetch("s:1", "shopping", ret(raw)))
     for i in range(3):
         asyncio.run(wled.fetch("l%d:80" % i, ret({"on": i < 2, "bri": 255}) if i else ret(OSError(110))))
+    asyncio.run(atom_switch.fetch("a0:80", ret({"relay1_state": True, "relay2_state": False})))
+    asyncio.run(atom_switch.fetch("a1:80", ret(OSError(110))))
     asyncio.run(air.fetch(weather.key(cfg), ret({"current": dict(AQ["current"], european_aqi=1234, pm2_5=1234, pm10=1234, ozone=1234)})))
     bx, by, bw, bh = tiles.box({"x": 0, "y": 0, "w": w, "h": h}, screens.TOP)
     bad = []

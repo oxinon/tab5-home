@@ -1,4 +1,4 @@
-<!-- Page (app.PAGES "SERVER"): home server. GET /api/server (state), POST /api/app {server: {host, pc}} or {wled: [{name, host}]}. -->
+<!-- Page (app.PAGES "SERVER"): home server. GET /api/server (state), POST /api/app {server: {host, pc}}, {wled: [{name, host}]}, {atom: [{host, names}]} or {scenes: [{name, do}]}. -->
 <div class="card">
 <div class="cardhead"><h2>Sources</h2></div>
 <div class="res" style="overflow-x:auto"><table class="data" id="h_tab"><tbody></tbody></table></div>
@@ -19,6 +19,18 @@
 <button class="primary" onclick="saveLights()">Save</button> <span id="l_msg" class="muted"></span>
 <div class="hint">Name and address of up to four lamps with WLED, e.g. 192.168.1.21. Anyone at the display can switch them.</div>
 </div>
+<div class="card">
+<div class="cardhead"><h2>Switches (Atom)</h2></div>
+<div class="res" style="overflow-x:auto"><table class="data" id="a_tab"><tbody></tbody></table></div>
+<button class="primary" onclick="saveSwitches()">Save</button> <span id="a_msg" class="muted"></span>
+<div class="hint">Up to two M5Stack Atom boards with two relays each: address, e.g. 192.168.1.22, and a name for each relay. A relay without a name is not shown. Anyone at the display can switch them.</div>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Scenes</h2></div>
+<div id="z_list"></div>
+<button onclick="addScene()" id="z_add">Add scene</button> <button class="primary" onclick="saveScenes()">Save</button> <span id="z_msg" class="muted"></span>
+<div class="hint">A scene switches several lights and relays with one tap, e.g. “All off”. First save the lights and switches above, then choose here what each of them should do.</div>
+</div>
 <script>
 document.querySelector('#l_tab tbody').innerHTML = [0, 1, 2, 3].map(i => '<tr><td><input id="l_n' + i + '" maxlength="16" placeholder="' + esc(t('Name')) + '" aria-label="' + esc(t('Name')) +
   '" data-noi18n></td><td><input id="l_h' + i + '" maxlength="80" placeholder="' + esc(t('Address')) + '" aria-label="' + esc(t('Address')) + '" autocapitalize="none" spellcheck="false" data-noi18n></td><td style="text-align:left" id="l_s' + i + '"></td></tr>').join('');
@@ -26,8 +38,46 @@ function setLights(l) { for (let i = 0; i < 4; i++) { $('l_n' + i).value = l[i] 
 async function saveLights() {
   const l = [0, 1, 2, 3].map(i => ({name: $('l_n' + i).value.trim(), host: $('l_h' + i).value.trim()})).filter(e => e.host || e.name);
   const r = await postJSON('/api/app', {wled: l});
-  if (r.ok) { setLights(r.data.wled); $('l_msg').textContent = t('Saved – active immediately.'); setTimeout(poll, 2500); }
+  if (r.ok) { setLights(r.data.wled); setDevices(r.data); $('l_msg').textContent = t('Saved – active immediately.'); setTimeout(poll, 2500); }
   else $('l_msg').textContent = t('Error while saving: {e}', {e: t(r.data.msg || '?')});
+}
+const aField = (id, max, ph) => '<td><input id="' + id + '" maxlength="' + max + '" placeholder="' + esc(t(ph)) + '" aria-label="' + esc(t(ph)) + '" autocapitalize="none" spellcheck="false" data-noi18n></td>';
+document.querySelector('#a_tab tbody').innerHTML = [0, 1].map(i => '<tr>' + aField('a_h' + i, 80, 'Address') + aField('a_n' + i + '0', 16, 'Relay 1') + aField('a_n' + i + '1', 16, 'Relay 2') +
+  '<td style="text-align:left" id="a_s' + i + '"></td></tr>').join('');
+function setSwitches(l) { for (let i = 0; i < 2; i++) { $('a_h' + i).value = l[i] ? l[i].host.replace(/:80$/, '') : ''; for (const k of [0, 1]) $('a_n' + i + k).value = l[i] ? l[i].names[k] : ''; } }
+async function saveSwitches() {
+  const l = [0, 1].map(i => ({host: $('a_h' + i).value.trim(), names: [0, 1].map(k => $('a_n' + i + k).value.trim())})).filter(e => e.host || e.names.some(Boolean));
+  const r = await postJSON('/api/app', {atom: l});
+  if (r.ok) { setSwitches(r.data.atom); setDevices(r.data); $('a_msg').textContent = t('Saved – active immediately.'); setTimeout(poll, 2500); }
+  else $('a_msg').textContent = t('Error while saving: {e}', {e: t(r.data.msg || '?')});
+}
+// ---- Scenes: devices = saved lights and relays; value of a field: "" = leave, "0" = off, "1" = on, "b50" = on with 50 % ----
+let SC = [], DEV = [], APP = {wled: [], atom: []};
+function devices() {
+  DEV = APP.wled.map(e => ({host: e.host, relay: 0, name: e.name})).concat(...APP.atom.map(e => [1, 2].filter(r => e.names[r - 1]).map(r => ({host: e.host, relay: r, name: e.names[r - 1]}))));
+}
+function drawScenes() {
+  $('z_list').innerHTML = !DEV.length ? '<p class="muted">' + esc(t('No lights or switches set up yet.')) + '</p>' : SC.map((s, i) => '<div style="margin-bottom:18px"><div class="row"><div><label for="z_n' + i + '">' + esc(t('Name')) +
+    '</label><input id="z_n' + i + '" maxlength="16" data-noi18n value="' + esc(s.name) + '"></div><div style="align-self:end"><button onclick="delScene(' + i + ')">' + esc(t('Delete scene')) + '</button></div></div><div class="psel">' + DEV.map((d, k) => {
+      const a = s.do.find(x => x.host === d.host && x.relay === d.relay), v = !a ? '' : !a.on ? '0' : a.bri ? 'b' + a.bri : '1';
+      const o = [['', t('leave')], ['0', t('off')], ['1', t('on')]].concat(d.relay ? [] : [...new Set([5, 25, 50, 75, 100].concat(a && a.bri ? [a.bri] : []))].sort((x, y) => x - y).map(b => ['b' + b, b + ' %']));
+      return '<div><label for="z_' + i + '_' + k + '" data-noi18n>' + esc(d.name) + '</label><select id="z_' + i + '_' + k + '" data-noi18n>' + o.map(e => '<option value="' + e[0] + '"' + (e[0] === v ? ' selected' : '') + '>' + esc(e[1]) + '</option>').join('') + '</select></div>';
+    }).join('') + '</div></div>').join('');
+  $('z_add').style.display = DEV.length && SC.length < 6 ? '' : 'none';
+}
+function readScenes() {
+  if (!DEV.length) return;
+  SC = SC.map((s, i) => ({name: $('z_n' + i).value.trim(), do: DEV.map((d, k) => [d, $('z_' + i + '_' + k).value]).filter(e => e[1] !== '')
+    .map(([d, v]) => ({host: d.host, relay: d.relay, on: v !== '0', bri: v[0] === 'b' ? +v.slice(1) : 0}))}));
+}
+function addScene() { readScenes(); SC.push({name: '', do: []}); drawScenes(); $('z_n' + (SC.length - 1)).focus(); }
+function delScene(i) { readScenes(); SC.splice(i, 1); drawScenes(); $('z_msg').textContent = t('Not saved yet'); }
+function setDevices(d) { readScenes(); APP = {wled: d.wled, atom: d.atom}; devices(); drawScenes(); }
+async function saveScenes() {
+  readScenes();
+  const r = await postJSON('/api/app', {scenes: SC});
+  if (r.ok) { SC = r.data.scenes; drawScenes(); }
+  $('z_msg').textContent = r.ok ? t('Saved – active immediately.') : t('Error while saving: {e}', {e: t(r.data.msg || '?')});
 }
 const NAMES = {shopping: 'Shopping list', todo: 'To-do list', docker: 'Containers', pc: 'PC values', quote: 'Quote of the day', defcon: 'DEFCON', ews: 'Early warning (EWS)'};
 const HK = {none: 'No address set', wait: 'Loading', ok: 'up to date', stale: 'old data', error: 'no answer'};
@@ -42,6 +92,11 @@ function show(o) {
     $('l_s' + i).textContent = !e ? '' : e.kind === 'wait' && !o.lights_tile ? t('No tile on a dashboard') :
       [t(HK[e.kind]), e.data && (e.data.on ? t('on') + ' ' + e.data.bri + ' %' : t('off')), e.error && t(e.error)].filter(Boolean).join(' · ');
   }
+  for (let i = 0; i < 2; i++) {
+    const e = o.switches[i];
+    $('a_s' + i).textContent = !e ? '' : e.kind === 'wait' && !o.switches_tile ? t('No tile on a dashboard') :
+      [t(HK[e.kind]), ...e.data.map((v, k) => v === null || !e.names[k] ? '' : e.names[k] + ' ' + t(v ? 'on' : 'off')), e.error && t(e.error)].filter(Boolean).join(' · ');
+  }
 }
 async function poll() { if (!document.hidden) { try { show(await getJSON('/api/server')); } catch (e) { } } }
 async function save() {
@@ -50,7 +105,7 @@ async function save() {
   else $('h_msg').textContent = t('Error while saving: {e}', {e: t(r.data.msg || '?')});
 }
 (async () => {
-  try { const d = await getJSON('/api/app'); $('h_host').value = d.server.host; $('h_pc').value = d.server.pc; setLights(d.wled); } catch (e) { }
+  try { const d = await getJSON('/api/app'); $('h_host').value = d.server.host; $('h_pc').value = d.server.pc; setLights(d.wled); setSwitches(d.atom); setDevices(d); SC = d.scenes; drawScenes(); } catch (e) { }
   poll(); setInterval(poll, 5000);
 })();
 headerLoop();

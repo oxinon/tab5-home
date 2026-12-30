@@ -1,5 +1,20 @@
 # Changes
 
+## 0.12.0 (2026-12-30)
+
+- Timer and alarm clock (`timers.py`, page Timer and alarm): up to eight timers, started by a tap, and four alarms with days of the week. When
+  the time is up, a picture with Snooze and Stop covers every page. Running timers survive a restart. The volume can be set.
+- Second room sensor. The room monitor on the CoreS3 is recognised automatically and also shows noise, vibration, motion and its alarms.
+  The tile Room sensor has the setting Station. `/api/sensor` now returns both stations.
+- Scenes tile (`scenes.py`): one tap sets several lights and relays; it shows which scene is active. Set up on the page Home server.
+- Rain tile (`rain.py`): from when or until when it rains, with bars for the next 6 hours.
+- Sun and moon tile (`astro.py`): rise and set, length of the day, phase, next full and new moon, calculated on the device.
+
+## 0.11.0 (2026-12-30)
+
+- Switches tile (`atom_switch.py`): up to two M5Stack Atom boards with two relays each, switched by touch; addresses and names on the page
+  Home server. The board can only change over, so its state is read right before switching and nothing is sent twice.
+
 ## 0.10.5 (2026-12-29)
 
 - Status bar: clock, percentage and the other texts are in the middle of the bar, at the same height as the symbols.
