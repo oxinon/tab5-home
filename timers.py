@@ -28,6 +28,7 @@ DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 RUN = {}                         # key -> {"name", "end": ticks, "text"}; key "t:<name>" timer, "a:<time> <name>" alarm (snoozing)
 RINGING = []                     # [{"key", "name", "text", "since": ticks}]
 ON_CHANGE = []                   # f(): draw again
+WAIT = [None]                    # f() -> True: somebody else uses the sound right now, the next tone waits (app.py)
 SAVE = [None]                    # f(): save the settings (app.py)
 _ST = {"minute": None, "tone": None, "tones": 0, "save": False, "store": False, "stored": None}
 
@@ -215,7 +216,7 @@ def tick(cfg):
         _ring(k, r["name"], r["text"])
     _clock(cfg)
     if RINGING and hal.ticks_diff(now, RINGING[0]["since"]) < SOUND_S * 1000 \
-            and (_ST["tone"] is None or hal.ticks_diff(now, _ST["tone"]) >= TONE_EVERY_MS):
+            and not (WAIT[0] and WAIT[0]()) and (_ST["tone"] is None or hal.ticks_diff(now, _ST["tone"]) >= TONE_EVERY_MS):
         _ST["tone"] = now
         _ST["tones"] += 1
         f, ms = TONES[_ST["tones"] % len(TONES)]

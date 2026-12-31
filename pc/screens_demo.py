@@ -14,6 +14,8 @@ import ai_widget  # noqa: E402
 import air  # noqa: E402
 import app  # noqa: E402
 import atom_switch  # noqa: E402
+import bot  # noqa: E402
+import bot_link  # noqa: E402
 import cal_google  # noqa: E402
 import display as disp  # noqa: E402
 import gauge  # noqa: E402
@@ -53,6 +55,7 @@ BOARDS = [
                                 tile("note", 0, 2, 1, 1, heading="Bins", text="Paper on Thursday"), tile("gauge", 3, 2, 1, 1)]},
     {"name": "More", "tiles": [tile("quote", 0, 0, 2, 2), tile("ai", 2, 0, 2, 2), tile("gauge", 0, 2, 2, 1), tile("switches", 2, 2, 2, 1)]},
     {"name": "Kitchen", "tiles": [tile("timer", 0, 0, 1, 2), tile("rain", 1, 0, 2, 1), tile("scenes", 3, 0, 1, 2), tile("sensor", 1, 1, 2, 1, station=2), tile("alarm", 0, 2, 2, 1), tile("sunmoon", 2, 2, 2, 1)]},
+    {"name": "Bot", "tiles": [tile("bot", 0, 0, 2, 2, figure="anime_woman"), tile("clock", 2, 0, 2, 1), tile("bot", 2, 1, 1, 2, figure="cat"), tile("sensor", 3, 1, 1, 2), tile("bot", 0, 2, 2, 1)]},
 ]
 PLACE = {"place": "Hamburg", "lat": 53.55, "lon": 9.99}
 
@@ -136,10 +139,13 @@ async def main():
         sensor2={"host": "192.0.2.21", "name": ""}, alarms=[{"name": "Work", "time": "06:30", "days": [0, 1, 2, 3, 4], "on": True}, {"name": "Weekend", "time": "09:00", "days": [5, 6], "on": False}],
         scenes=[{"name": n, "do": [{"host": "192.0.2.50:80", "relay": 1, "on": on, "bri": 0}]} for n, on in (("All off", False), ("Movie", True), ("Good night", False))],
         gauge={"name": "Hamburg St. Pauli", "uuid": "d488c5cc-4de9-4631-8ce1-0db0e700b546"})
+    cfg["app"]["bot"].update(host="192.0.2.10:8450", token="demo", ca="demo")
     d = disp.Display()
     d.raise_errors = True
     app.setup(cfg, lambda: None)
     await fill(cfg)
+    bot_link.STATE.update(online=True, text="connected")
+    bot.S.update(question="What does the sun weigh?", answer="About 333,000 times as much as the earth.")
     for page in screens.active_screens():
         screens.draw_all(d, page, cfg)
         M5.Lcd.save_ppm("{}/{}.ppm".format(OUT, page))

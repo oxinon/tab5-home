@@ -6,6 +6,7 @@ something was drawn -- and pc/run_pc.py can save the picture as PPM.
 M5_PIL=1 (environment): draw text with Montserrat in the sizes of the device (Pillow) and decode BMPs (logo) --
 for screenshots. Without it there are only bars and approximate widths (tests)."""
 import os as _os
+import time
 
 _PIL = None
 _REAL = {72: 48, 56: 44}         # "DejaVu72" of the UIFlow2 firmware is in fact Montserrat 48 and so on
@@ -345,6 +346,67 @@ class _Power:
 
 
 Power = _Power()
+
+
+class _Mic:
+    """Two places in the queue like the device; `sound` (bytes, 16 kHz) is what it hears, then a quiet room."""
+    sound, on, _ends, rate = b"", False, (), 16000
+
+    def begin(self):
+        assert not Speaker.on, "microphone and speaker share one connection"
+        self.on, self._at, self._ends = True, 0, []
+        return True
+
+    def end(self):
+        self.on, self._ends = False, []
+
+    def setSampleRate(self, rate):
+        self.rate = rate
+
+    def isRecording(self):
+        now = time.monotonic()
+        self._ends = [e for e in self._ends if e > now]
+        return len(self._ends)
+
+    def record(self, buf, rate, stereo):
+        assert self.on and self.isRecording() < 2
+        part = self.sound[self._at:self._at + len(buf)]
+        self._at += len(buf)
+        buf[:len(part)] = part
+        self._ends.append((self._ends[-1] if self._ends else time.monotonic()) + len(buf) / 2 / rate)
+
+
+class _Speaker:
+    on, played, _ends, gaps = False, b"", (), 0
+
+    def begin(self):
+        assert not Mic.on, "microphone and speaker share one connection"
+        self.on, self._ends, self.played, self.gaps = True, [], b"", 0
+        return True
+
+    def end(self):
+        self.on = False
+
+    def stop(self):
+        self._ends = []
+
+    def setVolume(self, v):
+        self.volume = v
+
+    def isPlaying(self, channel=0):
+        now = time.monotonic()
+        self._ends = [e for e in self._ends if e > now]
+        return len(self._ends)
+
+    def playRaw(self, data, rate, stereo, repeat, channel, stop):
+        assert self.on and self.isPlaying() < 2
+        if self.played and not self._ends:
+            self.gaps += 1
+        self.played += bytes(data)
+        self._ends.append((self._ends[-1] if self._ends else time.monotonic()) + len(data) / 2 / rate)
+
+
+Mic, Speaker = _Mic(), _Speaker()
 
 
 def begin():

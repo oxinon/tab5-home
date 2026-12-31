@@ -12,6 +12,9 @@ Rule: nothing blocks longer than ~20 ms at a time (one asyncio loop for display,
 import ai_widget
 import air
 import atom_switch
+import bot
+import bot_audio
+import bot_link
 import cal_google
 import hal
 import homeserver
@@ -25,6 +28,7 @@ import rain
 import scenes
 import sensor
 import tiles
+import tiles_bot  # noqa: F401  (AI-Bot)
 import tiles_home  # noqa: F401  (shopping list, to-do, server)
 import tiles_more  # noqa: F401  (note, water level, quote, DEFCON, EWS)
 import tiles_time  # noqa: F401  (timer, alarm clock, sun and moon)
@@ -56,11 +60,13 @@ DEFAULT_CONFIG = {
     "timers": [{"name": "Tea", "min": 4}, {"name": "Eggs", "min": 6}, {"name": "Pizza", "min": 12}, {"name": "Laundry", "min": 90}],     # timers.py
     "alarms": [],                             # timers.py: [{"name", "time", "days", "on"}]
     "alarm_volume": 60,                       # percent
+    # bot_link.py: Docker stack of the CoreP4X bot; token and certificate come from pairing; go_on = listen again after an answer
+    "bot": {"host": "", "token": "", "ca": "", "volume": 60, "go_on": True},
     "sensor": {"host": "", "name": ""},      # station with BME688 or room monitor (sensor.py); empty host = no sensor
     "sensor2": {"host": "", "name": ""},     # second station
 }
 FREE_KEYS = ()
-SECRET_KEYS = ("ical_url",)
+SECRET_KEYS = ("ical_url", "ca")
 OPEN_GET = ()
 OPERATOR_POST = ()
 QUICK_LINKS = (("/api/app", "Application (JSON)"),)
@@ -80,6 +86,9 @@ PAGES = [
     {"key": "TIMER", "path": "/timer", "file": "timer.html",
      "title": "Timer and alarm", "sub": "Kitchen timers and alarm clock", "menu_sub": "Kitchen timers, alarm clock",
      "icon": '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M4 5.5 6.5 3.5M20 5.5 17.5 3.5"/>'},
+    {"key": "BOT", "path": "/bot", "file": "bot.html",
+     "title": "AI-Bot", "sub": "Assistant that listens and answers", "menu_sub": "Connection, voice",
+     "icon": '<rect x="4.5" y="7.5" width="15" height="11" rx="4"/><path d="M12 7.5V4M9 12.5v1M15 12.5v1M2.5 12v3M21.5 12v3"/><circle cx="12" cy="3.5" r=".8"/>'},
     {"key": "ONLINE", "path": "/online", "file": "online.html",
      "title": "Online", "sub": "Weather, air, warnings, calendar, markets and news", "menu_sub": "Weather, calendar, news",
      "icon": '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 2.6 3 14.4 0 17M12 3.5c-3 2.6-3 14.4 0 17"/>'},
@@ -117,7 +126,18 @@ def setup(cfg, save_now):
     global CFG, _save_now
     CFG = cfg
     _save_now = timers.SAVE[0] = save_now
+    bot_link.GET[0] = lambda: CFG["app"]["bot"]
+    timers.WAIT[0] = lambda: bot_audio.BUSY[0]
     _load_boards()
+
+
+def _quiet():
+    """A timer or the alarm clock rings: the bot ends, it does not listen under that picture"""
+    if timers.RINGING:
+        bot.stop()
+
+
+timers.ON_CHANGE.append(_quiet)
 
 
 def tasks(cfg):
@@ -129,6 +149,7 @@ def tasks(cfg):
             air.run(get, lambda: _shown("air")), wled.run(get, lambda: _shown("lights") or _shown("scenes")),
             atom_switch.run(get, lambda: _shown("switches") or _shown("scenes")),
             rain.run(get, lambda: _shown("rain")), timers.run(get),
+            bot_link.run(lambda: _shown("bot"), bot.busy),
             gauge.run(get, lambda: _shown("gauge")), quotes.run(lambda: _quote_shown(False))]
 
 
@@ -218,6 +239,8 @@ def validate(new_cfg):
         a["timers"] = timers.check_timers(a["timers"])
     if "alarms" in a:
         a["alarms"] = timers.check_alarms(a["alarms"])
+    if "bot" in a:
+        a["bot"] = bot_link.check_settings(a["bot"], CFG["app"]["bot"])
     if "alarm_volume" in a:
         a["alarm_volume"] = timers.check_volume(a["alarm_volume"])
     for k in sensor.KEYS:
@@ -232,11 +255,41 @@ def validate(new_cfg):
 def apply_config(cfg):
     global CFG
     CFG = cfg
+    bot_link.refresh()
     _load_boards()
 
 
 def to_config(cfg):
     pass
+
+
+def _bot_post(d):
+    """{host, volume, go_on} = settings, {action: "pair" | "forget" | "new"}. ValueError, OSError (not saved)"""
+    what = d.get("action")
+    if what is None or what == "forget":
+        old = CFG["app"]["bot"]
+        new = bot_link.check_settings(d if what is None else {}, old)
+        if what == "forget":
+            new.update(token="", ca="")
+        CFG["app"]["bot"] = new
+        try:
+            _save_now()
+        except OSError:
+            CFG["app"]["bot"] = old
+            raise
+        if not new["token"]:
+            bot.stop()
+        bot_link.refresh()
+    elif what == "pair":
+        if not CFG["app"]["bot"]["host"]:
+            raise ValueError(bot_link.NEED)
+        if bot_link.PAIR["state"] not in ("busy", "waiting"):
+            bot_link.PAIR.update(state="busy", code="", text="")
+            hal.asyncio.create_task(bot_link.pair(_save_now))
+    elif what == "new":
+        bot.new_chat()
+    else:
+        raise ValueError("bot: unknown action")
 
 
 # ---------------------------------------------------------------------
@@ -261,11 +314,28 @@ async def route(method, route, q, body, writer, headers):
             except ValueError as e:
                 await ws.json_response(writer, {"ok": False, "msg": str(e)}, status=400)
                 return True
+            if bot_audio.BUSY[0]:
+                await ws.json_response(writer, {"ok": False, "msg": "the AI-Bot is using the sound"}, status=409)
+                return True
             hal.beep(timers.TONES[0][0], 800, vol * 255 // 100)
             await ws.json_response(writer, {"ok": True})
             return True
         await ws.json_response(writer, {"running": [{"name": r["name"], "left": timers.left(k)} for k, r in timers.RUN.items()],
                                         "ringing": [r["name"] for r in timers.RINGING]})
+        return True
+    if route == "/api/bot":
+        status, out = 200, {"ok": True}
+        if method == "POST":
+            try:
+                _bot_post(ws.json_body(body))
+            except ValueError as e:
+                status, out = 400, {"ok": False, "msg": str(e)}
+            except OSError as e:
+                status, out = 500, {"ok": False, "msg": "could not be saved ({})".format(e)}
+        b = CFG["app"]["bot"]                              # never the token, the certificate or anything that was said
+        out.update(host=b["host"], volume=b["volume"], go_on=b["go_on"], paired=bot_link.paired(), online=bot_link.STATE["online"], text=bot_link.STATE["text"],
+                   name=bot_link.STATE["name"], pair=bot_link.PAIR, tile=_shown("bot"), mode=bot.S["mode"])
+        await ws.json_response(writer, out, status=status)
         return True
     if method == "GET" and route == "/api/server":
         out = {}

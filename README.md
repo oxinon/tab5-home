@@ -40,6 +40,7 @@ Every tile can have any size from 1 × 1 to 4 × 3 cells and shows more when it 
 | Scenes | set several lights and relays with one tap | page Home server |
 | Shopping list, To-do list | a tap ticks an item off | home server, see below |
 | Server | load and temperature, Docker containers | home server, see below |
+| AI-Bot | an animated figure (robot, woman, man, two anime figures, cat): touch it, ask, and it answers aloud and in a speech bubble | our bot server, not published, see page AI-Bot |
 | Home AI | traffic light, headline and text | home server, see below |
 | DEFCON, Early warning (EWS) | private assessments, not official warnings | home server, see below |
 
@@ -50,6 +51,8 @@ tiles never show made-up values.
 
 - **Weather, news and market data are fetched without checking the certificate**. Only public data
   is loaded this way. The calendar address is secret, so that connection is checked.
+- **Microphone:** only the tile AI-Bot uses it, only after a touch and only while the tile can be seen; a red sign shows it. The recording goes to your own bot server over a
+  connection with a checked certificate and is not stored on the Tab5.
 - The services see your IP address and what you ask for: the place (rounded to about 1 km), the symbols and the feeds.
 - The web interface has a login and uses HTTPS. Settings and passwords are stored **without encryption** on the Tab5; whoever has it in their hands
   can read them over USB.
@@ -86,6 +89,7 @@ with this program.
    - **Online:** place, securities, news feeds, calendars, water level
    - **Room sensors** and **Home server:** addresses in your home network, scenes
    - **Timer and alarm:** names, times and volume
+   - **AI-Bot:** pairing with the bot server, volume of the voice
 
 The browser warns about the certificate, because it is self-signed.
 

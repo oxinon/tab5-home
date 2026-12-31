@@ -13,6 +13,8 @@ New tile type: write a drawing function and enter it in TYPES.
   opts                         defaults of the settings; the type of the default is checked (bool, int, str)
   choices                      {setting: (values)} to choose from a list
   ticks                        optional: function -> True = draw the values again every second
+  live                         optional: function -> ms until the next picture of a tile that moves (draw is called that often)
+  names                        {choice: text} shown instead of the choice in the editor
   long                         {setting: characters} for long texts (several lines in the editor), otherwise at most STR_MAX
 draw_board draws the area of the tile (CARD). Fonts on the device: ASCII only (ai_widget.to_ascii).
 """
@@ -326,7 +328,7 @@ TYPES = {
 def catalog():
     """Tile types for the web interface (without functions)."""
     return [{"type": k, "title": v["title"], "size": v.get("size", (1, 1)), "opts": dict(v["opts"]),
-             "labels": v.get("labels", {}), "choices": v.get("choices", {}), "long": v.get("long", {}), "source": v.get("source", "")} for k, v in sorted(TYPES.items())]
+             "labels": v.get("labels", {}), "choices": v.get("choices", {}), "names": v.get("names", {}), "long": v.get("long", {}), "source": v.get("source", "")} for k, v in sorted(TYPES.items())]
 
 
 # ---------------------------------------------------------------------
@@ -412,19 +414,43 @@ def draw_board(d, index, board, cfg, y0, full=True):
             d.round_rect(x, y, x + w, y + h, 16, gfx.CARD)
             st["card"] = True
             yield
-        try:
-            yield from TYPES[t["type"]]["draw"](d, bx, t["opt"], cfg, st)
-        except Exception as e:
-            if getattr(d, "raise_errors", False):
-                raise
-            st["error"] = True
-            print("tile", t["type"], repr(e))
-            d.round_rect(x, y, x + w, y + h, 16, gfx.CARD)
-            d.text(gfx.fit(d, "Tile error: " + t["type"], "small", w - 40), x + 20, y + 20, disp.ALERT_RED,
-                   size="small", bg=gfx.CARD)
-            d.text(gfx.fit(d, ai_widget.to_ascii(e), "small", w - 40), x + 20, y + 56, disp.FG_DIM,
-                   size="small", bg=gfx.CARD)
-            yield
+        yield from _draw_tile(d, t, bx, cfg, st)
+
+
+def _draw_tile(d, t, bx, cfg, st):
+    x, y, w, h = bx
+    try:
+        yield from TYPES[t["type"]]["draw"](d, bx, t["opt"], cfg, st)
+    except Exception as e:
+        if getattr(d, "raise_errors", False):
+            raise
+        st["error"] = True
+        print("tile", t["type"], repr(e))
+        d.round_rect(x, y, x + w, y + h, 16, gfx.CARD)
+        d.text(gfx.fit(d, "Tile error: " + t["type"], "small", w - 40), x + 20, y + 20, disp.ALERT_RED,
+               size="small", bg=gfx.CARD)
+        d.text(gfx.fit(d, ai_widget.to_ascii(e), "small", w - 40), x + 20, y + 56, disp.FG_DIM,
+               size="small", bg=gfx.CARD)
+        yield
+
+
+def live_ms(board):
+    """ms until the next picture of the tiles that move, 0 = there are none"""
+    out = 0
+    for t in board["tiles"]:
+        f = TYPES[t["type"]].get("live")
+        if f:
+            out = min(out or 60000, f())
+    return out
+
+
+def draw_live(d, index, board, cfg, y0):
+    """Only the tiles that move (generator); nothing before draw_board has built the page"""
+    if _ST["board"] != index or len(_ST["tiles"]) != len(board["tiles"]):
+        return
+    for t, st in zip(board["tiles"], _ST["tiles"]):
+        if TYPES[t["type"]].get("live") and st.get("card") and not st.get("error"):
+            yield from _draw_tile(d, t, box(t, y0), cfg, st)
 
 
 def touch_board(index, board, cfg, y0, x, y):

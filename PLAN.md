@@ -3,10 +3,11 @@
 ## Done
 
 Clock, room sensor, home AI, weather, markets, news, official warnings, Google Calendar, shopping list, to-do list, server
-with Docker containers, outdoor air quality, lights (WLED), switches (Atom), scenes, timer, alarm clock, rain, sun and moon, second room sensor (CoreS3 room monitor), note, water level, quote of the day, DEFCON, early warning (EWS).
+with Docker containers, outdoor air quality, lights (WLED), switches (Atom), scenes, timer, alarm clock, rain, sun and moon, second room sensor (CoreS3 room monitor), AI-Bot, note, water level, quote of the day, DEFCON, early warning (EWS).
 
 ## Next
 
+- [ ] AI-Bot: real conversation on the Tab5 (pairing, voice at 1 m, loudness)
 - [ ] 24-hour soak test
 
 ## Later

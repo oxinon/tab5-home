@@ -21,6 +21,11 @@ shared with our other Tab5 programs: fix bugs there as well. Firmware: https://g
 - `sensor.py`: two stations, two kinds (`/api/status`, room monitor `/api/data`). `rain.py`: open-meteo in 15 min steps.
 - `timers.py`: timers and alarm clock, `tick()` every 200 ms. `screens.ring` draws the picture while something rings, called first in every round of
   `main.display_task`. `scenes.py` only sets targets in `wled.COMMANDS` and `atom_switch.COMMANDS`.
+- AI-Bot: `bot.py` (conversation), `bot_link.py` (HTTPS with the own certificate authority, pairing), `bot_audio.py`, `bot_text.py`, `bot_face.py`/`bot_figures.py`/`bot_theme.py`
+  (figures), `tiles_bot.py`. Taken from the CoreP4X bot: fix bugs there as well; the protocol belongs to the stack there (`devices.py`). Token and certificate come only
+  from pairing and never leave the device in an answer. Never log or return what was said. The red sign and "not seen = microphone off" (`bot.SEEN`) must stay.
+- Sound: microphone and speaker share one connection. While `bot_audio.BUSY` nobody else may use it (`timers.WAIT`).
+- Tiles that move: `live` in `TYPES`; `main.animate` draws only them. Figures go into a small canvas that is pushed in one go.
 - `astro.py`: sun and moon. The device calculates with 32 bit floats: never multiply days since 2000 by large factors, use `_lin`.
 - Tiles made of rows with a button: `tiles_home.rows` and `row_hit`. Tiles that count: `ticks` in `TYPES`.
 - Touch: `touch(x, y, cfg, st)` in `TYPES`; `st["hits"]` records what is drawn where. Tappable items at least ~54 px high.
@@ -50,6 +55,7 @@ shared with our other Tab5 programs: fix bugs there as well. Firmware: https://g
 
 ## Device
 
+- Sound on the Tab5 (bms7, 2026-12-31): changing between `Mic` and `Speaker` with `end()`/`begin()` works, checked five times with a second device listening.
 - Runs on the Tab5 since 2026-12-27. Installing on a Tab5 (`bash copy_to_tab5.sh`) needs the permission of its owner.
   Never overwrite `config.json`, `auth.json`, `tls/`, `logo.bmp` without asking. Never log in with the user's account.
 - HTTPS measured on the device (non-blocking: `wrap_socket(..., do_handshake_on_connect=False)`, WiFi, responses < 3 KB,

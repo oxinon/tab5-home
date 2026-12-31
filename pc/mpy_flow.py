@@ -252,7 +252,7 @@ for step in ("empty", "values", "outage"):
         gd = gauge.view(cfg)["data"]
         assert gd["chg"] == 4 and len(gd["pts"]) == 10 and homeserver.view(cfg, "quote")["data"]["text"] == "Gruen ist gut", gd
         assert air.view(cfg)["data"]["pollen"][0] == ("Birch", 12.0), air.view(cfg)
-    for kind in ("sensor", "ai", "weather", "markets", "news", "warnings", "calendar", "shopping", "todo", "server", "lights", "switches", "scenes", "timer", "alarm", "sunmoon", "rain", "air", "note", "gauge", "quote", "defcon", "ews"):
+    for kind in ("sensor", "ai", "weather", "markets", "news", "warnings", "calendar", "shopping", "todo", "server", "lights", "switches", "scenes", "timer", "alarm", "sunmoon", "rain", "air", "note", "gauge", "quote", "defcon", "ews", "bot"):
         for w, h in ((1, 1), (2, 1), (1, 2), (2, 2), (4, 3)):
             cfg["app"]["boards"] = [{"name": "T", "tiles": [{"type": kind, "x": 0, "y": 0, "w": w, "h": h}]}]
             app.apply_config(cfg)

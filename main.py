@@ -45,6 +45,7 @@ import screens
 import ai_widget
 import app
 import app_info
+import app_screens
 
 
 # ---------------------------------------------------------------------
@@ -315,14 +316,28 @@ async def display_task(d, cfg):
             t = ts = time.ticks_ms()
         perf.draw(name, time.ticks_diff(time.ticks_ms(), t))
 
+    async def animate():
+        """Next picture of the tiles that move (AI-Bot), in pieces like show()"""
+        perf.begin("animate")
+        t = ts = time.ticks_ms()
+        for i, _ in enumerate(app_screens.draw_live(d, name, cfg)):
+            now = time.ticks_ms()
+            perf.draw_step("animate", i, time.ticks_diff(now, ts), False)
+            ts = now
+            if time.ticks_diff(now, t) >= SLICE_MS:
+                perf.draw("animate", time.ticks_diff(now, t))
+                await asyncio.sleep_ms(0)
+                t = ts = time.ticks_ms()
+
     d.clear(disp.BLACK)
     await show(name)
     now = time.ticks_ms()
-    last_switch = last_draw = last_bar = now
+    last_switch = last_draw = last_bar = last_live = now
+    live = 0               # ms between two pictures of the tiles that move, 0 = none
     seen_logo = logo_mod.VERSION
 
     while True:
-        await asyncio.sleep_ms(50)
+        await asyncio.sleep_ms(15 if 0 < live < 100 else 50)
         now = time.ticks_ms()
 
         ringing = screens.ring(d, TAPS)          # timer or alarm clock: covers every page
@@ -397,6 +412,12 @@ async def display_task(d, cfg):
         if time.ticks_diff(now, last_draw) >= (1000 if screens.shows_seconds(name, cfg) else REFRESH_MS):
             await show(full=False)
             last_draw = now
+            continue
+
+        live = app_screens.live_ms(name)
+        if live and time.ticks_diff(now, last_live) >= live:
+            last_live = now
+            await animate()
 
 
 # ---------------------------------------------------------------------

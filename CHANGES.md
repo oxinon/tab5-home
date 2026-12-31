@@ -1,5 +1,13 @@
 # Changes
 
+## 0.13.0 (2026-12-31)
+
+- AI-Bot tile (`tiles_bot.py`, `bot*.py`, page AI-Bot): the assistant of our CoreP4X bot. Touch the figure and speak; it listens, thinks and answers aloud and in a
+  speech bubble. Six figures, all sizes of tiles, conversation without touching again. Pairing with a number that is compared on both sides.
+- The microphone is only on after a touch and only while the tile can be seen; a red sign shows it. When a timer rings, the conversation ends.
+- The bot uses the cable first when cable and WiFi are both connected, and WiFi if the server does not answer there.
+- Tiles can move: `live` in `TYPES`. The tile editor shows names instead of values for choices (`names`).
+
 ## 0.12.0 (2026-12-30)
 
 - Timer and alarm clock (`timers.py`, page Timer and alarm): up to eight timers, started by a tap, and four alarms with days of the week. When

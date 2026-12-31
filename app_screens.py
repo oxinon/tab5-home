@@ -53,6 +53,17 @@ def shows_seconds(name):
     return i is not None and tiles.shows_seconds(app.BOARDS[i])
 
 
+def live_ms(name):
+    i = _index(name)
+    return 0 if i is None else tiles.live_ms(app.BOARDS[i])
+
+
+def draw_live(d, name, cfg):
+    i = _index(name)
+    if i is not None:
+        yield from tiles.draw_live(d, i, app.BOARDS[i], cfg, screens.TOP)
+
+
 app.ON_BOARDS.append(sync)
 homeserver.ON_CHANGE.append(_refresh)
 wled.ON_CHANGE.append(_refresh)

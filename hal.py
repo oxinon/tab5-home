@@ -177,6 +177,7 @@ def charging():
         return False
 
 
+# With firmware bms7 end()/begin() works (2026-12-31, see bot_audio.py); the following was found with an older one.
 # Sound: only M5.Speaker.tone() -- never end()/begin() and no access to the codec ES8388 or the amplifier (I/O expander
 # 0x43) over I2C. Found on the device by listening: the first tone() after the start can be heard;
 # once the codec was written again (end()+begin(), M5Unified values with a running clock) or read/written with

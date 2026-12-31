@@ -1,0 +1,47 @@
+<!-- Page (app.PAGES "BOT"): GET/POST /api/bot; POST {host, volume, go_on} = settings, {action: "pair" | "forget" | "new"}. Never shows what was said. -->
+<div class="card">
+<div class="cardhead"><h2>Connection</h2></div>
+<label for="b_host">Address of the bot server</label>
+<input id="b_host" maxlength="21" placeholder="192.168.1.10:8450" autocapitalize="none" spellcheck="false" data-noi18n>
+<div style="margin-top:10px"><button class="primary" id="b_pair" onclick="pair()">Pair</button> <button id="b_forget" onclick="forget()">Forget pairing</button> <span id="b_msg" class="muted"></span></div>
+<div id="b_code" hidden><p>Compare this number with the one on the page “Devices” of the bot server. If both are the same, allow the device there.</p>
+<div style="font-size:2.4em;letter-spacing:.08em;font-variant-numeric:tabular-nums" id="b_num" data-noi18n></div></div>
+<div id="b_state" class="muted" style="margin-top:8px"></div>
+<div class="hint">The tile AI-Bot uses the same server as the bot on the CoreP4X. It recognises speech, thinks and speaks; the Tab5 only sends what the microphone hears after you have touched the tile.</div>
+</div>
+<div class="card">
+<div class="cardhead"><h2>Conversation</h2></div>
+<label for="b_vol">Volume of the voice: <span id="b_vtxt" data-noi18n></span></label>
+<input type="range" id="b_vol" min="5" max="100" step="5" oninput="vol()">
+<label class="check"><input type="checkbox" id="b_go"> Listen again after an answer</label>
+<div style="margin-top:10px"><button class="primary" onclick="save()">Save</button> <button onclick="fresh()">New conversation</button> <span id="b_msg2" class="muted"></span></div>
+<div class="hint">Touch the figure and speak; a pause ends the question. While the microphone is on, the tile shows a red sign. On another page, or when a timer rings, the microphone goes off. Choose the figure in the settings of the tile.</div>
+</div>
+<script>
+let first = true;
+function vol() { $('b_vtxt').textContent = $('b_vol').value + ' %'; }
+function show(d) {
+  if (first) { first = false; $('b_host').value = d.host; $('b_vol').value = d.volume; $('b_go').checked = d.go_on; vol(); }
+  const p = d.pair, run = p.state === 'busy' || p.state === 'waiting';
+  $('b_code').hidden = p.state !== 'waiting';
+  $('b_num').textContent = p.code.slice(0, 3) + ' ' + p.code.slice(3);
+  $('b_pair').disabled = run;
+  $('b_pair').textContent = t(d.paired ? 'Pair again' : 'Pair');
+  $('b_forget').hidden = !d.paired || run;
+  $('b_state').textContent = run ? t(p.state === 'busy' ? 'Connecting …' : 'Waiting for the permission on the server …') : p.state === 'failed' ? t('Pairing failed: {e}', {e: t(p.text)}) :
+    !d.paired ? t('Not paired yet') : !d.tile ? t('Paired. There is no tile AI-Bot on a dashboard yet.') : d.online ? t('Paired and connected') : t('Paired, but: {e}', {e: t(d.text)});
+}
+async function post(what, id, done) {
+  const r = await postJSON('/api/bot', what);
+  $(id).textContent = r.ok ? t(done) : t('Error while saving: {e}', {e: t(r.data.msg || '?')});
+  if (r.data && r.data.pair) show(r.data);
+  return r.ok;
+}
+async function pair() { if (await post({host: $('b_host').value.trim()}, 'b_msg', '')) await post({action: 'pair'}, 'b_msg', ''); }
+async function forget() { if (confirm(t('Forget the pairing with the bot server?'))) post({action: 'forget'}, 'b_msg', ''); }
+const save = () => post({volume: +$('b_vol').value, go_on: $('b_go').checked}, 'b_msg2', 'Saved – active immediately.');
+const fresh = () => post({action: 'new'}, 'b_msg2', 'The next question starts a new conversation.');
+async function poll() { if (!document.hidden) try { show(await getJSON('/api/bot')); } catch (e) { } }
+poll(); setInterval(poll, 2000);
+headerLoop();
+</script>

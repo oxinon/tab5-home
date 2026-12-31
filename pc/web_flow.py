@@ -1,6 +1,7 @@
 """Tile editor in a real browser (needs playwright and chromium), starts the web interface itself.
 Usage:  python3 pc/web_flow.py [folder for pictures]   (must end with OK)"""
 import asyncio
+import json
 import os
 import re
 import shutil
@@ -158,6 +159,42 @@ async def times(c, g):
     srv.close()
 
 
+async def assistant(c, g):
+    """Page AI-Bot without a server, and the figure in the tile editor."""
+    await g.goto(B + "/bot")
+    await g.wait_for_function("/Noch nicht gekoppelt/.test(document.getElementById('b_state').textContent)")
+    await g.fill("#b_host", "bot.local")
+    await g.click("#b_pair")
+    await g.wait_for_function("/Adresse wie/.test(document.getElementById('b_msg').textContent)")
+    await g.fill("#b_host", "127.0.0.1:9")
+    await g.click("#b_pair")
+    await g.wait_for_function("/nicht erreichbar/.test(document.getElementById('b_state').textContent)", timeout=9000)
+    await g.evaluate("document.getElementById('b_vol').value = 35; vol()")
+    await g.uncheck("#b_go")
+    await g.click("button[onclick='save()']")
+    await g.wait_for_function("/Gespeichert/.test(document.getElementById('b_msg2').textContent)")
+    b = await (await c.request.get(B + "/api/bot")).json()
+    assert (b["host"], b["volume"], b["go_on"], b["paired"]) == ("127.0.0.1:9", 35, False, False), b
+    if SHOTS:
+        await g.evaluate("show(Object.assign({}, %s, {pair: {state: 'waiting', code: '123456', text: ''}}))" % json.dumps(b))
+        await g.screenshot(path=os.path.join(SHOTS, "bot.png"), full_page=True)
+    await g.set_viewport_size({"width": 390, "height": 840})
+    assert await g.evaluate("document.documentElement.scrollWidth") <= 391
+    await g.set_viewport_size({"width": 1300, "height": 950})
+    await c.request.post(B + "/api/app", data={"boards": [{"name": "N", "tiles": [{"type": "bot", "x": 0, "y": 0, "w": 2, "h": 2}]}]})
+    await g.goto(B + "/")
+    await g.click('[data-tile="0"]')
+    assert "Anime-Frau" in await g.inner_text("#p_o_figure")
+    await g.select_option("#p_o_figure", "anime_woman")
+    await g.click("#b_save")
+    await g.wait_for_function("document.getElementById('status').textContent.startsWith('Gespeichert')")
+    a = await (await c.request.get(B + "/api/app")).json()
+    assert a["boards"][0]["tiles"][0]["opt"] == {"figure": "anime_woman"}, a["boards"]
+    if SHOTS:
+        await g.click('[data-tile="0"]')
+        await g.screenshot(path=os.path.join(SHOTS, "bot_tile.png"), full_page=True)
+
+
 async def sources(c, g):
     """AI source in the tile editor, calendars on the page Online (real fetch with verified certificate, needs the internet)."""
     await c.request.post(B + "/api/app", data={"boards": [{"name": "N", "tiles": [{"type": "ai", "x": 0, "y": 0, "w": 2, "h": 2}, {"type": "calendar", "x": 2, "y": 0, "w": 2, "h": 2}]}]})
@@ -224,6 +261,7 @@ async def flow(pw):
             await g.mouse.up()
 
         T = '[data-board="0"] [data-tile="{}"]'
+        await assistant(c, g)
         await sources(c, g)
         one = [{"name": "Home", "tiles": [{"type": "clock", "x": 0, "y": 0, "w": 2, "h": 1}, {"type": "sensor", "x": 0, "y": 1, "w": 2, "h": 2},
                                           {"type": "ai", "x": 2, "y": 0, "w": 2, "h": 3}]}]
@@ -298,7 +336,7 @@ async def flow(pw):
         assert 0 <= s["y"] and s["y"] + s["height"] <= 800, "Speichern ist nicht im Bild"
         if SHOTS:
             await g.screenshot(path=SHOTS + "/editor_phone.png")
-        assert len(errs) == 2 and all("400" in e for e in errs), errs        # the two wrong inputs in homeserver() and times()
+        assert len(errs) == 3 and all("400" in e for e in errs), errs        # the wrong inputs in assistant(), homeserver() and times()
         await br.close()
 
 
@@ -316,7 +354,7 @@ def main():
             if m:
                 break
         assert m, open(log).read()
-        asyncio.run(asyncio.wait_for(flow(m.group(1)), 50))
+        asyncio.run(asyncio.wait_for(flow(m.group(1)), 70))
         print("OK")
     finally:
         srv.terminate()
