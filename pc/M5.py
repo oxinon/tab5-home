@@ -107,6 +107,11 @@ class _Surface:
         for i in range(n + 1):
             self._fill(x0 + (x1 - x0) * i // n, y0 + (y1 - y0) * i // n, 1, 1, c)
 
+    def fillEllipse(self, x, y, rx, ry, c):
+        for dy in range(-ry, ry + 1):
+            n = int(rx * (1 - (dy / (ry + 0.5)) ** 2) ** 0.5)
+            self._fill(x - n, y + dy, 2 * n + 1, 1, c)
+
     def fillCircle(self, x, y, r, c):
         for dy in range(-r, r + 1):
             dx = int((r * r - dy * dy) ** 0.5)

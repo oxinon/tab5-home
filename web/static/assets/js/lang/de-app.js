@@ -225,6 +225,8 @@ T: {
 "alarms: time as HH:MM expected": "Wecker: Uhrzeit als HH:MM erwartet",
 "alarms: entered twice": "Wecker: doppelt eingetragen",
 "Rain": "Regen",
+"Castaway": "Schiffbrüchiger",
+"A day of the story lasts: a day, an hour or ten minutes (fast)": "Ein Tag der Geschichte dauert: einen Tag (day), eine Stunde (hour) oder zehn Minuten (fast)",
 "Sun and moon": "Sonne und Mond",
 "Air quality outdoors": "Luftqualität draußen",
 "Index": "Index",

@@ -24,6 +24,8 @@ shared with our other Tab5 programs: fix bugs there as well. Firmware: https://g
 - AI-Bot: `bot.py` (conversation), `bot_link.py` (HTTPS with the own certificate authority, pairing), `bot_audio.py`, `bot_text.py`, `bot_face.py`/`bot_figures.py`/`bot_nerd.py`/`bot_theme.py`
   (figures; colours only from `bot_theme.C`, setting `app.bot.look`, page AI-Bot), `tiles_bot.py`. Taken from the CoreP4X bot: fix bugs there as well; the protocol belongs to the stack there (`devices.py`). Token and certificate come only
   from pairing and never leave the device in an answer. Never log or return what was said. The red sign and "not seen = microphone off" (`bot.SEEN`) must stay.
+- Castaway: `island.py` (scenes, `Show` = what comes next), `island_art.py` (pen, figures), `tiles_fun.py` (stripes: only what has changed is pushed). A new scene: function + entry in
+  `SCENES` + `ISLAND` or `INCIDENTS`. Only our own drawings: the pictures and files of the original screen saver are not free, also no code of its GPL rebuilds.
 - Sound: microphone and speaker share one connection. While `bot_audio.BUSY` nobody else may use it (`timers.WAIT`).
 - Tiles that move: `live` in `TYPES`; `main.animate` draws only them. Figures go into a small canvas that is pushed in one go.
 - `astro.py`: sun and moon. The device calculates with 32 bit floats: never multiply days since 2000 by large factors, use `_lin`.

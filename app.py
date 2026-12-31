@@ -31,6 +31,7 @@ import scenes
 import sensor
 import tiles
 import tiles_bot  # noqa: F401  (AI-Bot)
+import tiles_fun  # noqa: F401  (Castaway)
 import tiles_home  # noqa: F401  (shopping list, to-do, server)
 import tiles_more  # noqa: F401  (note, water level, quote, DEFCON, EWS)
 import tiles_time  # noqa: F401  (timer, alarm clock, sun and moon)

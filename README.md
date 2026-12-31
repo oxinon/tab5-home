@@ -41,6 +41,7 @@ Every tile can have any size from 1 × 1 to 4 × 3 cells and shows more when it 
 | Shopping list, To-do list | a tap ticks an item off | home server, see below |
 | Server | load and temperature, Docker containers | home server, see below |
 | AI-Bot | an animated figure (robot, woman, man, two anime figures, cat, a nerd who plays the fool now and then): touch it, ask, and it answers aloud and in a speech bubble | our bot server, not published, see page AI-Bot |
+| Castaway | the story of a man on a very small island, told in eleven days: fishing, pirates, a mermaid, a raft; touch it for the next piece | drawn on the device, a homage to a screen saver of 1992 |
 | Home AI | traffic light, headline and text | home server, see below |
 | DEFCON, Early warning (EWS) | private assessments, not official warnings | home server, see below |
 

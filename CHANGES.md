@@ -1,5 +1,11 @@
 # Changes
 
+## 0.16.0 (2027-01-01)
+
+- New tile Castaway (`tiles_fun.py`, `island.py`, `island_art.py`): the story of a man on a very small island, a homage to a story-telling screen saver of 1992 with our own
+  pictures. Eleven days with a mermaid, a raft and Suzy, 22 scenes of everyday life and incidents, night, tide and four holidays. A day of the story lasts a day,
+  an hour or ten minutes. A touch on the picture shows the next piece, a touch on the line below it the next day.
+
 ## 0.15.0 (2026-12-31)
 
 - AI-Bot: a seventh figure, the nerd, with propeller cap and thick glasses. While nothing is going on it plays the fool every few seconds: drinks something with much
