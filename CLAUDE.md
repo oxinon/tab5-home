@@ -22,7 +22,7 @@ shared with our other Tab5 programs: fix bugs there as well. Firmware: https://g
 - `timers.py`: timers and alarm clock, `tick()` every 200 ms. `screens.ring` draws the picture while something rings, called first in every round of
   `main.display_task`. `scenes.py` only sets targets in `wled.COMMANDS` and `atom_switch.COMMANDS`.
 - AI-Bot: `bot.py` (conversation), `bot_link.py` (HTTPS with the own certificate authority, pairing), `bot_audio.py`, `bot_text.py`, `bot_face.py`/`bot_figures.py`/`bot_theme.py`
-  (figures), `tiles_bot.py`. Taken from the CoreP4X bot: fix bugs there as well; the protocol belongs to the stack there (`devices.py`). Token and certificate come only
+  (figures; colours only from `bot_theme.C`, setting `app.bot.look`, page AI-Bot), `tiles_bot.py`. Taken from the CoreP4X bot: fix bugs there as well; the protocol belongs to the stack there (`devices.py`). Token and certificate come only
   from pairing and never leave the device in an answer. Never log or return what was said. The red sign and "not seen = microphone off" (`bot.SEEN`) must stay.
 - Sound: microphone and speaker share one connection. While `bot_audio.BUSY` nobody else may use it (`timers.WAIT`).
 - Tiles that move: `live` in `TYPES`; `main.animate` draws only them. Figures go into a small canvas that is pushed in one go.

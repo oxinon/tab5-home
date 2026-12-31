@@ -11,6 +11,27 @@ HALF_W, HALF_H = 162, 132
 ROLE = {IDLE: "eyes", LISTEN: "listen", THINK: "think", SPEAK: "eyes", ERROR: "error"}
 
 
+class Recorder:
+    """Takes the place of the display and only writes down the shapes: the browser draws the same picture from them. A shape is [kind, places ..., colour]
+    with kind 0 circle, 1 rounded box, 2 arc, 3 triangle; rounded like tiles_bot.Pen"""
+
+    def __init__(self):
+        self.shapes = []
+
+    def circle(self, x, y, r, color):
+        self.shapes.append((0, int(x), int(y), max(1, int(r)), color))
+
+    def round(self, x, y, w, h, r, color):
+        if w > 0 and h > 0:
+            self.shapes.append((1, int(x), int(y), int(w), int(h), int(min(r, w // 2, h // 2)), color))
+
+    def arc(self, x, y, r0, r1, a0, a1, color):
+        self.shapes.append((2, int(x), int(y), r0, r1, a0, a1, color))
+
+    def triangle(self, x0, y0, x1, y1, x2, y2, color):
+        self.shapes.append((3, int(x0), int(y0), int(x1), int(y1), int(x2), int(y2), color))
+
+
 def draw(d, cx, cy, s, mood, level, now, happy=False, figure="robot"):
     robot = figure == "robot"
     col = C.MOOD[ROLE[mood]]

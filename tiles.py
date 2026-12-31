@@ -14,7 +14,7 @@ New tile type: write a drawing function and enter it in TYPES.
   choices                      {setting: (values)} to choose from a list
   ticks                        optional: function -> True = draw the values again every second
   live                         optional: function -> ms until the next picture of a tile that moves (draw is called that often)
-  names                        {choice: text} shown instead of the choice in the editor
+  card                         optional: function(cfg) -> colour of the tile instead of CARD
   long                         {setting: characters} for long texts (several lines in the editor), otherwise at most STR_MAX
 draw_board draws the area of the tile (CARD). Fonts on the device: ASCII only (ai_widget.to_ascii).
 """
@@ -108,7 +108,7 @@ def draw_clock(d, bx, opt, cfg, st):
 # ---------------------------------------------------------------------
 # Shared: text field that is only drawn again when it changes
 # ---------------------------------------------------------------------
-def slot(d, st, key, text, x, y, w, color, size="small", lh=None, center=False):
+def slot(d, st, key, text, x, y, w, color, size="small", lh=None, center=False, bg=gfx.CARD):
     """Text in a fixed field (w wide). Unchanged -> nothing; otherwise clear the rest of the field and
     overwrite with the background colour. -> True = drawn."""
     if st.get(key) == (text, color):
@@ -119,11 +119,11 @@ def slot(d, st, key, text, x, y, w, color, size="small", lh=None, center=False):
     lh = lh or _LINE.get(size) or d.line_height(size)
     x0 = x + (w - tw) // 2 if center else x
     if x0 > x:
-        d.clear_rect(x, y, x0 - x, lh, gfx.CARD)
+        d.clear_rect(x, y, x0 - x, lh, bg)
     if x0 + tw < x + w:
-        d.clear_rect(x0 + tw, y, x + w - x0 - tw, lh, gfx.CARD)
+        d.clear_rect(x0 + tw, y, x + w - x0 - tw, lh, bg)
     if s:
-        d.text(s, x0, y, color, size=size, bg=gfx.CARD)
+        d.text(s, x0, y, color, size=size, bg=bg)
     return True
 
 
@@ -328,7 +328,7 @@ TYPES = {
 def catalog():
     """Tile types for the web interface (without functions)."""
     return [{"type": k, "title": v["title"], "size": v.get("size", (1, 1)), "opts": dict(v["opts"]),
-             "labels": v.get("labels", {}), "choices": v.get("choices", {}), "names": v.get("names", {}), "long": v.get("long", {}), "source": v.get("source", "")} for k, v in sorted(TYPES.items())]
+             "labels": v.get("labels", {}), "choices": v.get("choices", {}), "long": v.get("long", {}), "source": v.get("source", "")} for k, v in sorted(TYPES.items())]
 
 
 # ---------------------------------------------------------------------
@@ -411,7 +411,8 @@ def draw_board(d, index, board, cfg, y0, full=True):
         bx = box(t, y0)
         x, y, w, h = bx
         if not st.get("card"):
-            d.round_rect(x, y, x + w, y + h, 16, gfx.CARD)
+            f = TYPES[t["type"]].get("card")
+            d.round_rect(x, y, x + w, y + h, 16, f(cfg) if f else gfx.CARD)
             st["card"] = True
             yield
         yield from _draw_tile(d, t, bx, cfg, st)

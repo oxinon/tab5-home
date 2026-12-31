@@ -55,7 +55,7 @@ BOARDS = [
                                 tile("note", 0, 2, 1, 1, heading="Bins", text="Paper on Thursday"), tile("gauge", 3, 2, 1, 1)]},
     {"name": "More", "tiles": [tile("quote", 0, 0, 2, 2), tile("ai", 2, 0, 2, 2), tile("gauge", 0, 2, 2, 1), tile("switches", 2, 2, 2, 1)]},
     {"name": "Kitchen", "tiles": [tile("timer", 0, 0, 1, 2), tile("rain", 1, 0, 2, 1), tile("scenes", 3, 0, 1, 2), tile("sensor", 1, 1, 2, 1, station=2), tile("alarm", 0, 2, 2, 1), tile("sunmoon", 2, 2, 2, 1)]},
-    {"name": "Bot", "tiles": [tile("bot", 0, 0, 2, 2, figure="anime_woman"), tile("clock", 2, 0, 2, 1), tile("bot", 2, 1, 1, 2, figure="cat"), tile("sensor", 3, 1, 1, 2), tile("bot", 0, 2, 2, 1)]},
+    {"name": "Bot", "tiles": [tile("bot", 0, 0, 2, 2), tile("clock", 2, 0, 2, 1), tile("bot", 2, 1, 1, 2), tile("sensor", 3, 1, 1, 2), tile("bot", 0, 2, 2, 1)]},
 ]
 PLACE = {"place": "Hamburg", "lat": 53.55, "lon": 9.99}
 

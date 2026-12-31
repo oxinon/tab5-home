@@ -160,7 +160,7 @@ async def times(c, g):
 
 
 async def assistant(c, g):
-    """Page AI-Bot without a server, and the figure in the tile editor."""
+    """Page AI-Bot without a server: connection, figure and colours"""
     await g.goto(B + "/bot")
     await g.wait_for_function("/Noch nicht gekoppelt/.test(document.getElementById('b_state').textContent)")
     await g.fill("#b_host", "bot.local")
@@ -175,21 +175,44 @@ async def assistant(c, g):
     await g.wait_for_function("/Gespeichert/.test(document.getElementById('b_msg2').textContent)")
     b = await (await c.request.get(B + "/api/bot")).json()
     assert (b["host"], b["volume"], b["go_on"], b["paired"]) == ("127.0.0.1:9", 35, False, False), b
+    look = lambda: c.request.get(B + "/api/bot/look")
+    wait = "(L.look.%s === '%s' && !busy && $('l_view').querySelectorAll('circle, rect, path').length > 12)"
+    await g.wait_for_function("document.querySelectorAll('#l_figures svg > *').length > 60")
+    assert "Anime-Frau" in await g.inner_text("#l_figures") and not await g.is_visible("#r_skin") and await g.is_visible("#r_shell")
+    await g.click("#f_cat")
+    await g.wait_for_function(wait % ("figure", "cat"))
+    assert await g.inner_text("#r_hair label") == "Fell" and not await g.is_visible("#r_shell")
+    await g.click("#p_night")
+    await g.wait_for_function(wait % ("preset", "night"))
+    if SHOTS:
+        await g.screenshot(path=os.path.join(SHOTS, "bot_look.png"), full_page=True)
+    drag = "(v) => { const e = $('c_hair'); e.value = v; e.dispatchEvent(new Event('input')); }"
+    for v in ("#102030", "#203040", "#304050"):
+        await g.evaluate(drag, v)
+    await g.evaluate("$('c_hair').dispatchEvent(new Event('change'))")
+    await g.wait_for_function(wait % ("hair", "#304050"))
+    l = await (await look()).json()
+    assert (l["look"]["figure"], l["look"]["preset"], l["look"]["hair"], l["colors"]["hair"]) == ("cat", "night", "#304050", "#304050"), l["look"]
+    await g.click("#r_hair button")
+    await g.wait_for_function(wait % ("hair", ""))
+    await g.click("#f_anime_woman")
+    await g.wait_for_function(wait % ("figure", "anime_woman"))
+    r = await c.request.post(B + "/api/bot", data={"look": {"figure": "dragon"}})
+    assert r.status == 400 and (await (await look()).json())["look"]["figure"] == "anime_woman"
     if SHOTS:
         await g.evaluate("show(Object.assign({}, %s, {pair: {state: 'waiting', code: '123456', text: ''}}))" % json.dumps(b))
         await g.screenshot(path=os.path.join(SHOTS, "bot.png"), full_page=True)
     await g.set_viewport_size({"width": 390, "height": 840})
     assert await g.evaluate("document.documentElement.scrollWidth") <= 391
+    if SHOTS:
+        await g.screenshot(path=os.path.join(SHOTS, "bot_phone.png"), full_page=True)
     await g.set_viewport_size({"width": 1300, "height": 950})
     await c.request.post(B + "/api/app", data={"boards": [{"name": "N", "tiles": [{"type": "bot", "x": 0, "y": 0, "w": 2, "h": 2}]}]})
     await g.goto(B + "/")
     await g.click('[data-tile="0"]')
-    assert "Anime-Frau" in await g.inner_text("#p_o_figure")
-    await g.select_option("#p_o_figure", "anime_woman")
-    await g.click("#b_save")
-    await g.wait_for_function("document.getElementById('status').textContent.startsWith('Gespeichert')")
+    assert not await g.query_selector("#p_o_figure")
     a = await (await c.request.get(B + "/api/app")).json()
-    assert a["boards"][0]["tiles"][0]["opt"] == {"figure": "anime_woman"}, a["boards"]
+    assert a["boards"][0]["tiles"][0]["opt"] == {}, a["boards"]
     if SHOTS:
         await g.click('[data-tile="0"]')
         await g.screenshot(path=os.path.join(SHOTS, "bot_tile.png"), full_page=True)

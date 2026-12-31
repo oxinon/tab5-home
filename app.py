@@ -14,7 +14,9 @@ import air
 import atom_switch
 import bot
 import bot_audio
+import bot_face
 import bot_link
+import bot_theme
 import cal_google
 import hal
 import homeserver
@@ -61,7 +63,7 @@ DEFAULT_CONFIG = {
     "alarms": [],                             # timers.py: [{"name", "time", "days", "on"}]
     "alarm_volume": 60,                       # percent
     # bot_link.py: Docker stack of the CoreP4X bot; token and certificate come from pairing; go_on = listen again after an answer
-    "bot": {"host": "", "token": "", "ca": "", "volume": 60, "go_on": True},
+    "bot": {"host": "", "token": "", "ca": "", "volume": 60, "go_on": True, "look": dict(bot_theme.DEFAULT)},
     "sensor": {"host": "", "name": ""},      # station with BME688 or room monitor (sensor.py); empty host = no sensor
     "sensor2": {"host": "", "name": ""},     # second station
 }
@@ -101,7 +103,14 @@ _save_now = None
 
 
 def migrate(saved):
-    pass
+    a = saved.get("app")
+    if isinstance(a, dict) and isinstance(a.get("bot"), dict) and "look" not in a["bot"]:      # 0.13.0: the figure was a setting of the tile
+        for b in a.get("boards") or ():
+            for t in b.get("tiles") or ():
+                f = (t.get("opt") or {}).get("figure")
+                if t.get("type") == "bot" and f in bot_theme.ORDER:
+                    a["bot"]["look"] = dict(bot_theme.DEFAULT, figure=f)
+                    return
 
 
 def _load_boards():
@@ -263,8 +272,12 @@ def to_config(cfg):
     pass
 
 
+def _hex(d):
+    return {k: "#{:06X}".format(v) for k, v in d.items()}
+
+
 def _bot_post(d):
-    """{host, volume, go_on} = settings, {action: "pair" | "forget" | "new"}. ValueError, OSError (not saved)"""
+    """{host, volume, go_on, look} = settings, {action: "pair" | "forget" | "new"}. ValueError, OSError (not saved)"""
     what = d.get("action")
     if what is None or what == "forget":
         old = CFG["app"]["bot"]
@@ -273,7 +286,8 @@ def _bot_post(d):
             new.update(token="", ca="")
         CFG["app"]["bot"] = new
         try:
-            _save_now()
+            if d.get("try") is not True:                   # "try": show it (a colour is being dragged), but do not write it to the flash
+                _save_now()
         except OSError:
             CFG["app"]["bot"] = old
             raise
@@ -323,11 +337,34 @@ async def route(method, route, q, body, writer, headers):
         await ws.json_response(writer, {"running": [{"name": r["name"], "left": timers.left(k)} for k, r in timers.RUN.items()],
                                         "ringing": [r["name"] for r in timers.RINGING]})
         return True
+    if method == "GET" and route == "/api/bot/look":
+        look, scheme = CFG["app"]["bot"]["look"], CFG["display"].get("theme")
+        presets = {}
+        for p in bot_theme.PRESETS:
+            presets[p] = _hex(bot_theme.colours(dict(bot_theme.DEFAULT, preset=p, figure=look["figure"]), scheme))
+            await hal.sleep_ms(0)
+        await ws.json_response(writer, {"look": look, "colors": _hex(bot_theme.colours(look, scheme)), "presets": presets, "face": bot_theme.FACE,
+                                        "bot": bot_theme.BOT, "figure": bot_theme.FIGURE, "figures": bot_theme.ORDER})
+        return True
+    if method == "GET" and route == "/api/bot/figures":     # the shapes of the same drawing as on the display
+        bot_theme.apply(CFG["app"]["bot"]["look"], CFG["display"].get("theme"))
+        out = {}
+        for name in (bot_theme.ORDER if q.get("all") else (bot_theme.C.FIGURE,)):
+            r = bot_face.Recorder()
+            for _ in bot_face.draw(r, 162, 132, 1, bot.IDLE, 0, 2600, figure=name):
+                await hal.sleep_ms(0)
+            out[name] = r.shapes
+        await ws.json_response(writer, out)
+        return True
     if route == "/api/bot":
         status, out = 200, {"ok": True}
         if method == "POST":
             try:
-                _bot_post(ws.json_body(body))
+                d = ws.json_body(body)
+                _bot_post(d)
+                if "look" in d:
+                    b = CFG["app"]["bot"]["look"]
+                    out.update(look=b, colors=_hex(bot_theme.colours(b, CFG["display"].get("theme"))))
             except ValueError as e:
                 status, out = 400, {"ok": False, "msg": str(e)}
             except OSError as e:

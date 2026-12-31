@@ -11,12 +11,12 @@ import gfx
 import hal
 from bot import ERROR, IDLE, LISTEN, SPEAK, THINK
 from bot_text import DOTS, UMLAUT, ascii_of
+from bot_theme import C
+from display import raw
 from M5 import Lcd
 from tiles import CELL_H, CELL_W, TYPES, slot
 
-NAMES = {"robot": "Robot", "woman": "Woman", "man": "Man", "anime_woman": "Anime woman", "anime_man": "Anime man", "cat": "Cat"}
 RED = 0xE0322F
-ANSWER, QUESTION = 0x2A2E37, 0x3C3F47        # speech bubbles; grey, so the colour scheme changes them
 LINE = {24: 30, 40: 48}
 PAD = 12
 S_MAX = 1.28                                 # canvas 414 x 336: pushing it takes ~15 ms (s = 1.6: 23 ms)
@@ -102,11 +102,11 @@ def _model():
     p = bot_link.PAIR
     text = a["answer"] or a["question"]
     mine = bool(text) and not a["answer"]
-    col = bot_theme.C.MOOD[bot_face.ROLE[mode]]
+    col = C.LABEL[bot_face.ROLE[mode]]
     if not bot_link.paired():
         if p["state"] == "waiting":
             return "Number {} {}".format(p["code"][:3], p["code"][3:]), col, "", False
-        return "Set up: page AI-Bot", disp.FG_DIM, "", False
+        return "Set up: page AI-Bot", C.DIM, "", False
     if mode == LISTEN:
         return "Listening ...", col, text, mine
     if mode == THINK:
@@ -116,8 +116,8 @@ def _model():
     if mode == ERROR:
         return a["note"] or "That did not work", col, text, mine
     if not bot_link.STATE["online"] and bot_link.STATE["text"] not in ("connected", "not paired"):
-        return bot_link.STATE["text"], disp.AMBER, text, mine
-    return a["note"] or ("" if text else "Touch me and speak"), disp.FG_DIM, text, mine
+        return bot_link.STATE["text"], C.WARN, text, mine
+    return a["note"] or ("" if text else "Touch me and speak"), C.DIM, text, mine
 
 
 def _wrap(d, text, size, room):
@@ -167,6 +167,7 @@ def _text(d, s, x, y, size, color, bg):
 # Speech bubble
 # ---------------------------------------------------------------------
 def _bubble(d, st, box, side, text, mine):
+    card, ink = raw(C.BG), raw(C.MINE_INK if mine else C.BUBBLE_INK)
     x, y, w, h = box
     size = 24
     key = (text, mine)
@@ -198,7 +199,7 @@ def _bubble(d, st, box, side, text, mine):
             if first >= len(lines):
                 first = st["page"] = 0
     part = lines[first:first + room]
-    fill, bh = QUESTION if mine else ANSWER, len(part) * step + 2 * PAD
+    fill, bh = raw(C.MINE if mine else C.BUBBLE), len(part) * step + 2 * PAD
     if st["more"]:
         bh = room * step + 2 * PAD
     shown = st.get("shown")
@@ -206,7 +207,7 @@ def _bubble(d, st, box, side, text, mine):
     if shown is None or st.get("fill") != (fill, size) or bh < old:
         if old:
             for y0 in range(y - 12, y + old + 1, 80):
-                d.clear_rect(x - 14, y0, w + 14, min(80, y + old + 1 - y0), gfx.CARD)
+                d.clear_rect(x - 14, y0, w + 14, min(80, y + old + 1 - y0), card)
                 yield
         shown = st["shown"] = []
         st["fill"], old = (fill, size), 0
@@ -230,7 +231,7 @@ def _bubble(d, st, box, side, text, mine):
         yy = y + PAD + i * step
         n = 0
         if line:
-            _text(d, line, tx, yy, size, disp.FG, fill)
+            _text(d, line, tx, yy, size, ink, fill)
             n = d.text_width(ascii_of(line), size)
         if n < tw:
             d.clear_rect(tx + n, yy, tw - n, step, fill)
@@ -244,19 +245,38 @@ def _bubble(d, st, box, side, text, mine):
 # ---------------------------------------------------------------------
 # The tile
 # ---------------------------------------------------------------------
+def _look(cfg):
+    bot_theme.apply(bot_link.conf()["look"], (cfg.get("display") or {}).get("theme"))
+
+
+def card_bot(cfg):
+    """Colour of the tile"""
+    _look(cfg)
+    return raw(C.BG)
+
+
 def draw_bot(d, bx, opt, cfg, st):
     x, y, w, h = bx
     bot.SEEN[0] = hal.ticks_ms()
     mode = bot.S["mode"]
+    _look(cfg)
+    card, dim = raw(C.BG), raw(C.DIM)
+    if st.get("look", C.PLAIN) != C.PLAIN:               # other colours: only this tile is built again
+        st.clear()
+        st["card"] = True
+        d.round_rect(x, y, x + w, y + h, 16, card)
+        yield
+    st["look"] = C.PLAIN
     label, col, text, mine = _model()
     has = bool(text)
     if st.get("has") != has or "lay" not in st:
         if "lay" in st:                                  # other places: clear them once
-            for k in [k for k in st if k != "card"]:
+            for k in [k for k in st if k not in ("card", "look")]:
                 del st[k]
             for y0 in range(y + 8, y + h - 8, 60):
-                d.clear_rect(x + 2, y0, w - 4, min(60, y + h - 8 - y0), gfx.CARD)
+                d.clear_rect(x + 3, y0, w - 6, min(60, y + h - 8 - y0), card)
                 yield
+            d.clear_rect(x + 16, y + h - 8, w - 32, 7, card)     # the red sign of a small tile reaches down to here
         st["has"], st["lay"] = has, layout(bx, has)
     lay = st["lay"]
     # the sign comes first: it may never be missing while the microphone is on
@@ -270,7 +290,7 @@ def draw_bot(d, bx, opt, cfg, st):
         else:
             lx, lw, my = x + (w - mw - 16 if lay["mic"] == "right" else 12), mw + 1 if lay["mic"] == "right" else w - 24, y + 12
             mx = lx if lay["mic"] == "right" else x + (w - mw) // 2
-        d.clear_rect(lx, my, lw, 35, gfx.CARD)
+        d.clear_rect(lx, my, lw, 35, card)
         for k in ("name", "label", "new"):
             st.pop(k, None)
         if on:
@@ -286,27 +306,31 @@ def draw_bot(d, bx, opt, cfg, st):
     cx, cy, s = lay["fig"]
     fw, fh = int(2 * bot_face.HALF_W * s) & ~1, int(2 * bot_face.HALF_H * s) & ~1
     pen = _pen(fw, fh)
-    bot_theme.C.BG = disp.themed(gfx.CARD)
-    pen.t.fillScreen(bot_theme.C.BG)
-    yield from bot_face.draw(pen, fw // 2, fh // 2, s, mode, bot.S["level"], hal.ticks_ms() & 0xFFFFFFF, bool(bot.S["answer"]), opt.get("figure", "robot"))
+    pen.t.fillScreen(C.BG)
+    yield from bot_face.draw(pen, fw // 2, fh // 2, s, mode, bot.S["level"], hal.ticks_ms() & 0xFFFFFFF, bool(bot.S["answer"]), C.FIGURE)
     yield
     pen.t.push(cx - fw // 2, cy - fh // 2)
     yield
     # title and button for a new conversation
     new = lay["title"] and mode in (IDLE, ERROR) and has
-    if lay["title"] and not (on and lay["mic"] == "title") and slot(d, st, "name", "AI-BOT", x + 20, y + 14, 110, disp.ACCENT):
+    if lay["title"] and not (on and lay["mic"] == "title") and slot(d, st, "name", "AI-BOT", x + 20, y + 14, 110, raw(C.ACCENT), bg=card):
         yield
     if st.get("new", False) != new:
         st["new"] = new
         if new:
-            d.round_rect(x + w - 144, y + 10, x + w - 16, y + 47, 12, gfx.CARD_LINE)
-            d.text_middle("New chat", x + w - 80, y + 29, disp.FG_DIM, size="small")
+            d.round_rect(x + w - 144, y + 10, x + w - 16, y + 47, 12, raw(C.LINE))
+            d.text_middle("New chat", x + w - 80, y + 29, dim, size="small")
         elif not (on and lay["mic"] == "right"):
-            d.clear_rect(x + w - 144, y + 10, 130, 38, gfx.CARD)
+            d.clear_rect(x + w - 144, y + 10, 130, 38, card)
         yield
     if not (on and lay["mic"] == "label"):
         lx, ly, lw = lay["label"]
-        if slot(d, st, "label", label, lx, ly, lw, col, "small" if d.text_width(label, "small") <= lw else "tiny", 30, not lay["side"] or lay["title"]):
+        size = "small" if d.text_width(label, "small") <= lw else "tiny"
+        if st.get("lsize", size) != size:                 # nothing of the larger font may remain
+            d.clear_rect(lx, ly, lw, 30, card)
+            st.pop("label", None)
+        st["lsize"] = size
+        if slot(d, st, "label", label, lx, ly, lw, raw(col), size, 30, not lay["side"] or lay["title"], card):
             yield
     if lay["bubble"]:
         if has:
@@ -315,7 +339,7 @@ def draw_bot(d, bx, opt, cfg, st):
             st["hint"] = True
             bxx, byy, bw, _ = lay["bubble"]
             for i, line in enumerate(gfx.wrap(d, "Ask me something. A short pause ends your question.", "small", bw, 3)):
-                d.text(line, bxx, byy + 6 + i * 30, disp.FG_FAINT, size="small", bg=gfx.CARD)
+                d.text(line, bxx, byy + 6 + i * 30, raw(C.FAINT), size="small", bg=card)
                 yield
     st["box"] = bx
 
@@ -340,5 +364,4 @@ def live_bot():
     return SLOW_MS if bot.S["mode"] in (IDLE, ERROR) else FAST_MS
 
 
-TYPES["bot"] = {"title": "AI-Bot", "draw": draw_bot, "touch": touch_bot, "live": live_bot, "size": (2, 2), "opts": {"figure": "robot"}, "labels": {"figure": "Figure"},
-                "choices": {"figure": bot_theme.ORDER}, "names": NAMES, "source": "/bot"}
+TYPES["bot"] = {"title": "AI-Bot", "draw": draw_bot, "touch": touch_bot, "live": live_bot, "card": card_bot, "size": (2, 2), "opts": {}, "source": "/bot"}

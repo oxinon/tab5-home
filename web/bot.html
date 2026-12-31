@@ -1,4 +1,4 @@
-<!-- Page (app.PAGES "BOT"): GET/POST /api/bot; POST {host, volume, go_on} = settings, {action: "pair" | "forget" | "new"}. Never shows what was said. -->
+<!-- Page (app.PAGES "BOT"): GET/POST /api/bot; POST {host, volume, go_on, look} = settings ("try": true = show, do not save), {action: "pair" | "forget" | "new"}. Never shows what was said. -->
 <div class="card">
 <div class="cardhead"><h2>Connection</h2></div>
 <label for="b_host">Address of the bot server</label>
@@ -15,7 +15,32 @@
 <input type="range" id="b_vol" min="5" max="100" step="5" oninput="vol()">
 <label class="check"><input type="checkbox" id="b_go"> Listen again after an answer</label>
 <div style="margin-top:10px"><button class="primary" onclick="save()">Save</button> <button onclick="fresh()">New conversation</button> <span id="b_msg2" class="muted"></span></div>
-<div class="hint">Touch the figure and speak; a pause ends the question. While the microphone is on, the tile shows a red sign. On another page, or when a timer rings, the microphone goes off. Choose the figure in the settings of the tile.</div>
+<div class="hint">Touch the figure and speak; a pause ends the question. While the microphone is on, the tile shows a red sign. On another page, or when a timer rings, the microphone goes off.</div>
+</div>
+<style>
+.look{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,400px);gap:22px;align-items:start}
+.look h3{margin:18px 0 8px;font-size:15px} .look div>h3:first-child{margin-top:0}
+.look-side{position:sticky;top:12px} .look-side svg{display:block;width:100%;height:auto}
+.picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+.picks button{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;padding:8px;margin:0;font-size:13px;text-align:center;background:var(--field);color:var(--text);border:1px solid var(--border)}
+.picks button[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.picks svg{display:block;width:100%;aspect-ratio:324/264;border-radius:6px}
+.picks span{display:flex;width:100%;box-sizing:border-box;height:28px;border-radius:6px;overflow:hidden;border:1px solid var(--border)} .picks i{flex:1} .picks i:first-child{flex:3}
+.cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:8px 14px}
+.cols>div{display:flex;align-items:center;gap:9px;background:var(--field);border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 8px;min-height:46px;box-sizing:border-box}
+.cols>div[hidden]{display:none}
+.cols input{width:38px;height:30px;padding:0;margin:0;border:1px solid var(--border);border-radius:6px;background:none;flex:none;cursor:pointer}
+.cols label{flex:1;margin:0;font-size:13px;line-height:1.2} .cols button{margin:0;padding:4px 9px;font-size:12px}
+@media (max-width:860px){.look{grid-template-columns:minmax(0,1fr)} .look-side{position:static;order:-1;max-width:400px}}
+</style>
+<div class="card">
+<div class="cardhead"><h2>Appearance</h2><span id="b_msg3" class="muted"></span></div>
+<div class="look"><div>
+<h3>Your bot</h3><div class="picks" id="l_figures"></div>
+<h3>Colour scheme of the bot</h3><div class="picks" id="l_presets"></div>
+<h3>Own colours</h3><div class="cols" id="l_colors"></div>
+<div class="hint">Every change can be seen on the tile at once and is saved. “Back” returns to the colour of the scheme. Skin, hair, clothes and eyes belong to the figure and begin anew with another one. The red sign for the microphone always stays red.</div>
+</div><div class="look-side"><div id="l_view" data-noi18n></div><div id="l_bad" class="muted" style="margin-top:8px"></div></div></div>
 </div>
 <script>
 let first = true;
@@ -42,6 +67,76 @@ async function forget() { if (confirm(t('Forget the pairing with the bot server?
 const save = () => post({volume: +$('b_vol').value, go_on: $('b_go').checked}, 'b_msg2', 'Saved – active immediately.');
 const fresh = () => post({action: 'new'}, 'b_msg2', 'The next question starts a new conversation.');
 async function poll() { if (!document.hidden) try { show(await getJSON('/api/bot')); } catch (e) { } }
-poll(); setInterval(poll, 2000);
+
+/* -- Appearance: the tile changes while a colour is being dragged. One request at a time, only the latest wish waits */
+const FIGURES = {robot: 'Robot', woman: 'Woman', man: 'Man', anime_woman: 'Anime woman', anime_man: 'Anime man', cat: 'Cat'};
+const PRESETS = {display: 'As the display', standard: 'Standard', light: 'Light', night: 'Night', terminal: 'Terminal', contrast: 'Contrast', oxinon: 'oxinon'};
+const NAMES = {background: 'Background', text: 'Text', accent: 'Accent', shell: 'Housing', eyes: 'Light when idle and speaking', listen: 'Light when listening', think: 'Light when thinking',
+  bubble: 'Speech bubble of the bot', question: 'Speech bubble of your question', skin: 'Skin', hair: 'Hair', clothes: 'Clothes', iris: 'Colour of the eyes'};
+const CAT = {skin: 'Belly', hair: 'Fur', clothes: 'Collar'};
+let L = null, SHAPES = {}, busy = false, wish = null, wishSave = false;
+const chan = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+const light = c => chan(c).reduce((s, v, i) => { v /= 255; return s + [.2126, .7152, .0722][i] * (v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); }, 0);
+const contrast = (a, b) => { const x = light(a), y = light(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+const ink = (c, w) => contrast(w, c) >= 4.5 ? w : contrast('#000000', c) >= contrast('#ffffff', c) ? '#000000' : '#ffffff';
+function svg(list) {                          // shapes written down by the drawing of the tile: 0 circle, 1 box, 2 arc, 3 triangle
+  const at = (x, y, r, a) => (x + r * Math.cos(a * Math.PI / 180)).toFixed(1) + ' ' + (y + r * Math.sin(a * Math.PI / 180)).toFixed(1);
+  return (list || []).map(([kind, ...p]) => {
+    const n = p.map(Number), c = '#' + n.pop().toString(16).padStart(6, '0');
+    if (kind === 0) return `<circle cx="${n[0]}" cy="${n[1]}" r="${n[2]}" fill="${c}"/>`;
+    if (kind === 1) return `<rect x="${n[0]}" y="${n[1]}" width="${n[2]}" height="${n[3]}" rx="${n[4]}" fill="${c}"/>`;
+    if (kind === 2) { const r = (n[2] + n[3]) / 2; return `<path d="M${at(n[0], n[1], r, n[4])}A${r} ${r} 0 ${n[5] - n[4] > 180 ? 1 : 0} 1 ${at(n[0], n[1], r, n[5])}" fill="none" stroke="${c}" stroke-width="${n[3] - n[2] + 1}"/>`; }
+    return `<path d="M${n[0]} ${n[1]}L${n[2]} ${n[3]}L${n[4]} ${n[5]}z" fill="${c}" stroke="${c}" stroke-width=".6"/>`;
+  }).join('');
+}
+function build() {
+  $('l_figures').innerHTML = L.figures.map(n => `<button type="button" id="f_${esc(n)}" onclick="pick('${esc(n)}')"><svg viewBox="0 0 324 264" aria-hidden="true"></svg><b style="font-weight:500">${esc(t(FIGURES[n]))}</b></button>`).join('');
+  $('l_presets').innerHTML = Object.keys(L.presets).map(n => `<button type="button" id="p_${esc(n)}" onclick="preset('${esc(n)}')"><span>${'<i></i>'.repeat(5)}</span><b style="font-weight:500">${esc(t(PRESETS[n]))}</b></button>`).join('');
+  $('l_colors').innerHTML = [...L.face, ...L.bot, ...L.figure].map(r => `<div id="r_${r}"><input type="color" id="c_${r}" oninput="colour('${r}', this.value, false)" onchange="colour('${r}', this.value, true)"><label for="c_${r}"></label><button type="button" onclick="colour('${r}', '', true)">${esc(t('Back'))}</button></div>`).join('');
+}
+function looks() {
+  const own = L.look, c = L.colors;
+  for (const n of L.figures) { const b = $('f_' + n); b.setAttribute('aria-pressed', own.figure === n); b.firstChild.style.background = c.background; if (SHAPES[n]) b.firstChild.innerHTML = svg(SHAPES[n]); }
+  for (const n in L.presets) {
+    $('p_' + n).setAttribute('aria-pressed', own.preset === n);
+    $('p_' + n).querySelectorAll('i').forEach((i, k) => i.style.background = L.presets[n][['background', 'text', 'accent', 'eyes', 'listen'][k]]);
+  }
+  for (const r in NAMES) {
+    $('r_' + r).hidden = own.figure === 'robot' ? L.figure.includes(r) : r === 'shell';
+    $('r_' + r).querySelector('label').textContent = t(own.figure === 'cat' && CAT[r] || NAMES[r]);
+    $('r_' + r).querySelector('button').hidden = !own[r];
+    if (document.activeElement !== $('c_' + r) || !own[r]) $('c_' + r).value = c[r].toLowerCase();
+  }
+  const bub = (x, y, w, s, f) => `<rect x="${x}" y="${y}" width="${w}" height="46" rx="14" fill="${f}"/><text x="${x + 16}" y="${y + 29}" font-size="16" fill="${ink(f, c.text)}">${esc(s)}</text>`;
+  $('l_view').innerHTML = `<svg viewBox="0 0 400 460" font-family="Montserrat, Inter, sans-serif" role="img" aria-label="${esc(t('Preview'))}"><rect width="400" height="460" rx="16" fill="${c.background}"/>
+    <text x="20" y="34" font-size="18" fill="${c.accent}">AI-BOT</text><g transform="translate(38 46)">${svg(SHAPES[own.figure])}</g>
+    ${bub(130, 328, 252, t('Which devices are there?'), c.question)}<path d="M40 396l30 0 4-20z" fill="${c.bubble}"/>${bub(18, 392, 300, t('I have found 26 devices.'), c.bubble)}</svg>`;
+  $('l_bad').textContent = contrast(c.text, c.background) < 4.5 ? t('The text is hard to read on this background.') : '';
+}
+async function figures(all) { Object.assign(SHAPES, await getJSON('/api/bot/figures' + (all ? '?all=1' : ''))); }
+async function send(change, keep) {
+  Object.assign(L.look, change);
+  wish = Object.assign(wish || {}, change); wishSave = wishSave || keep;
+  if (busy) return;
+  busy = true;
+  try {
+    while (wish) {
+      const what = wish, saving = wishSave; wish = null; wishSave = false;
+      const r = await postJSON('/api/bot', saving ? {look: what} : {look: what, try: true});
+      if (!r.ok) { $('b_msg3').textContent = t('Error while saving: {e}', {e: t(r.data.msg || '?')}); await load(); break; }
+      L.look = Object.assign(r.data.look, wish || {}); L.colors = r.data.colors;
+      $('b_msg3').textContent = saving ? t('Saved – active immediately.') : '';
+      await figures(saving);
+      looks();
+    }
+  } catch (e) { wish = null; $('b_msg3').textContent = t('Error while saving: {e}', {e: t('The device does not answer')}); }
+  busy = false;
+}
+const pick = n => n !== L.look.figure && send(Object.assign({figure: n}, Object.fromEntries(L.figure.map(r => [r, '']))), true);
+const preset = n => send(Object.assign({preset: n}, Object.fromEntries([...L.face, ...L.bot].map(r => [r, '']))), true);
+function colour(role, value, keep) { if (value) L.colors[role] = value; send({[role]: value}, keep); looks(); }
+async function load() { L = await getJSON('/api/bot/look'); if (!$('l_figures').firstChild) build(); looks(); await figures(true); looks(); }
+
+load().catch(() => {}); poll(); setInterval(poll, 2000);
 headerLoop();
 </script>

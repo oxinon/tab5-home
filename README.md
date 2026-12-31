@@ -89,7 +89,7 @@ with this program.
    - **Online:** place, securities, news feeds, calendars, water level
    - **Room sensors** and **Home server:** addresses in your home network, scenes
    - **Timer and alarm:** names, times and volume
-   - **AI-Bot:** pairing with the bot server, volume of the voice
+   - **AI-Bot:** pairing with the bot server, volume of the voice, figure and colours of the bot
 
 The browser warns about the certificate, because it is self-signed.
 

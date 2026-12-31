@@ -178,7 +178,7 @@ def test_pairing_and_api(demo, server, monkeypatch):
     for bad in ({"host": "bot.local"}, {"host": "1.2.3.4:99999"}, {"host": 5000 * "1"}, {"volume": 101}, {"volume": True}, {"go_on": 1}, {"action": "x"}, {"action": "pair"}):
         assert request("POST", "/api/bot", session_cookie(), bad)[0] == 400, bad
     assert request("POST", "/api/bot", session_cookie(), {"host": server.host, "volume": 45, "go_on": False, "token": "evil", "ca": "evil"})[0] == 200
-    assert cfg["app"]["bot"] == {"host": server.host, "token": "", "ca": "", "volume": 45, "go_on": False} and saved
+    assert cfg["app"]["bot"] == {"host": server.host, "token": "", "ca": "", "volume": 45, "go_on": False, "look": bot_theme.DEFAULT} and saved
 
     async def go():
         job = asyncio.create_task(bot_link.pair(app._save_now))
@@ -333,7 +333,7 @@ def test_tile(demo, certs, w, h):
     bot_link.STATE.update(online=True, text="connected")
     assert "Touch me and speak" in _draw(cfg, d)
     for name in bot_theme.ORDER:
-        app.BOARDS[0]["tiles"][0]["opt"]["figure"] = name
+        cfg["app"]["bot"]["look"]["figure"] = name
         for mode, kw in (("listen", {"level": 700, "question": "", "answer": ""}), ("think", {"question": "Wie groß?", "step": "Searching the network ..."}),
                          ("speak", {"answer": "Größe 5.", "step": ""}), ("speak", {"answer": LONG, "spoken": hal.ticks_ms() - 60000}), ("idle", {"note": ""}), ("error", {"note": "Oh"})):
             bot._set(mode=mode, **kw)
@@ -381,13 +381,124 @@ def test_layout_stays_inside():
 
 
 def test_options_and_text(demo):
-    with pytest.raises(ValueError):
-        tiles.check_boards([{"tiles": [{"type": "bot", "x": 0, "y": 0, "w": 1, "h": 1, "opt": {"figure": "dragon"}}]}])
     e = [t for t in tiles.catalog() if t["type"] == "bot"][0]
-    assert e["title"] == "AI-Bot" and set(e["names"]) == set(e["choices"]["figure"]) == set(bot_figures.FIGURES) | {"robot"}
+    assert e["title"] == "AI-Bot" and not e["opts"] and set(bot_theme.ORDER) == set(bot_theme.FIGURES) == set(bot_figures.FIGURES) | {"robot"}
     assert bot_text.shown("Größe 5 € – ok 😀") == "Grösse 5 EUR - ok :D" and bot_text.ascii_of("Grösse") == "Grosse"
     assert "\u202e" not in bot_text.clean("a\u202eb")
     assert os.path.exists(os.path.join(os.path.dirname(__file__), "..", "..", "web", "bot.html"))
+
+
+def test_look():
+    std = bot_theme.DEFAULT
+    for bad in ({"figure": "dragon"}, {"preset": "pink"}, {"eyes": "red"}, {"eyes": 5}, {"eyes": None}, {"eyes": "#12"}, []):
+        with pytest.raises(ValueError):
+            bot_theme.check(bad, std)
+    a = bot_theme.check({"figure": "cat", "skin": "#aabbcc", "eyes": "#123456", "other": 1}, std)
+    assert (a["figure"], a["skin"], a["eyes"], a["preset"]) == ("cat", "#AABBCC", "#123456", "display") and set(a) == set(std)
+    b = bot_theme.check({"figure": "man"}, a)                 # another figure has its own colours, the light stays
+    assert b["skin"] == "" and b["eyes"] == "#123456"
+    assert bot_theme.check({}, a) == a and std["figure"] == "robot"
+    with pytest.raises(ValueError):
+        bot_link.check_settings({"look": {"figure": "dragon"}}, app.DEFAULT_CONFIG["bot"])
+    for p in bot_theme.PRESETS:                               # every scheme can be read, also on odd backgrounds
+        for bg in ("", "#808080", "#FFFF00"):
+            bot_theme.apply(bot_theme.check({"preset": p, "background": bg}, std))
+            C = bot_theme.C
+            assert disp.contrast(C.BUBBLE_INK, C.BUBBLE) >= 4.5 and disp.contrast(C.MINE_INK, C.MINE) >= 4.5
+            assert bg or min(disp.contrast(v, C.BG) for v in list(C.LABEL.values()) + [C.ACCENT, C.WARN]) >= 3.5, p
+    bot_theme.apply(std)
+
+
+def test_look_of_the_tile(demo, certs):
+    """Colours of the bot do not depend on those of the display, and a change builds only this tile again"""
+    cfg, _ = demo
+    _setup(cfg, "bot", 2, 2)
+    _ready(cfg, certs)
+    d = disp.Display()
+    x, y, w, h = tiles.box({"x": 0, "y": 0, "w": 2, "h": 2}, screens.TOP)
+
+    def at(px, py):
+        i = (py * 1280 + px) * 3
+        return tuple(M5.Lcd.pix[i:i + 3])
+    bot._set(mode="idle", answer="Hello", question="", note="", spoken=None)
+    try:
+        cfg["app"]["bot"]["look"] = bot_theme.check({"background": "#102030", "bubble": "#405060"}, bot_theme.DEFAULT)
+        for scheme in ("standard", "light"):
+            disp.set_theme({"preset": scheme})
+            _draw(cfg, d, True)
+            assert at(x + 30, y + 6) == at(x + 4, y + h // 2) == (0x10, 0x20, 0x30), scheme
+            bx, by, bw, bh = tiles._ST["tiles"][0]["lay"]["bubble"]
+            assert any(at(px, py) == (0x40, 0x50, 0x60) for px in range(bx, bx + bw, 9) for py in range(by, by + bh, 9))
+        cfg["app"]["bot"]["look"] = bot_theme.check({"preset": "night"}, bot_theme.DEFAULT)
+        assert "Hello" in _draw(cfg, d)                       # without drawing the whole page
+        c = bot_theme.C.BG
+        assert at(x + 30, y + 6) == at(x + 4, y + h // 2) == (c >> 16, c >> 8 & 255, c & 255) != (0x10, 0x20, 0x30)
+        assert not _draw(cfg, d)
+        bot._set(mode="listen", level=100)                    # the sign stays red
+        assert "Microphone on" in _draw(cfg, d)
+        r = tiles_bot.RED
+        assert any(at(px, py) == (r >> 16, r >> 8 & 255, r & 255) for px in range(x, x + w, 5) for py in range(y, y + h, 5))
+    finally:
+        disp.set_theme({"preset": "standard"})
+        bot._set(mode="idle", answer="", level=0)
+
+
+def _pixels(bx):
+    x, y, w, h = bx
+    return [bytes(M5.Lcd.pix[((yy * 1280 + x) * 3):((yy * 1280 + x + w) * 3)]) for yy in range(y, y + h)]
+
+
+@pytest.mark.parametrize("w,h", [(1, 1), (2, 1), (1, 2), (2, 2)])
+def test_nothing_remains(demo, certs, w, h, monkeypatch):
+    """After every change the tile looks as if it had been drawn from the beginning"""
+    cfg, _ = demo
+    _setup(cfg, "bot", w, h)
+    _ready(cfg, certs)
+    bot_link.STATE.update(online=True, text="connected")
+    monkeypatch.setattr(hal, "ticks_ms", lambda: 2700)
+    d, bx = disp.Display(), tiles.box({"x": 0, "y": 0, "w": w, "h": h}, screens.TOP)
+    none = {"question": "", "answer": "", "step": "", "note": "", "spoken": None, "level": 0}
+    states = [dict(none, mode="idle"), dict(none, mode="listen"), dict(none, mode="think", question="How big?", step="Searching the network ..."), dict(none, mode="speak", answer="Yes."),
+              dict(none, mode="listen"), dict(none, mode="idle", answer=LONG, note="Touch to go on"), dict(none, mode="error", question="How big?", note="The server cannot be reached"),
+              dict(none, mode="idle")]
+    bot._set(**states[0])
+    _draw(cfg, d, True)
+    for s in states:
+        bot._set(**s)
+        _draw(cfg, d)
+        changed = _pixels(bx)
+        _draw(cfg, d, True)
+        assert changed == _pixels(bx), s
+    bot._set(**states[0])
+
+
+def test_look_api(demo):
+    cfg, saved = demo
+    assert request("GET", "/api/bot/look")[0] in (302, 401) and request("GET", "/api/bot/figures")[0] in (302, 401)
+    n = len(saved)
+    st, _, b = request("POST", "/api/bot", session_cookie(), {"look": {"figure": "cat", "eyes": "#010203"}, "try": True})
+    b = json.loads(b)
+    assert st == 200 and b["look"]["figure"] == "cat" and b["colors"]["eyes"] == "#010203" and len(saved) == n, "a try is not saved"
+    assert request("POST", "/api/bot", session_cookie(), {"look": {"preset": "pink"}})[0] == 400 and cfg["app"]["bot"]["look"]["figure"] == "cat"
+    assert request("POST", "/api/bot", session_cookie(), {"look": {"figure": "man"}})[0] == 200 and len(saved) == n + 1
+    st, _, b = request("GET", "/api/bot/figures", session_cookie())
+    assert st == 200 and list(json.loads(b)) == ["man"] and len(json.loads(b)["man"]) > 12
+    assert set(json.loads(request("GET", "/api/bot/figures?all=1", session_cookie())[2])) == set(bot_theme.ORDER)
+    d = json.loads(request("GET", "/api/bot/look", session_cookie())[2])
+    assert set(d["presets"]) == set(bot_theme.PRESETS) and set(d["colors"]) == set(bot_theme.ROLES) and "token" not in d
+
+
+def test_figure_of_the_tile_is_taken_over():
+    def saved(**bot):
+        return {"app": {"bot": dict({"host": ""}, **bot), "boards": [{"tiles": [{"type": "clock"}, {"type": "bot", "opt": {"figure": "cat"}}]}]}}
+    s = saved()
+    app.migrate(s)
+    assert s["app"]["bot"]["look"]["figure"] == "cat"
+    s = saved(look={"figure": "man"})
+    app.migrate(s)
+    assert s["app"]["bot"]["look"]["figure"] == "man"
+    for odd in ({}, {"app": None}, {"app": {"bot": {}}}):
+        app.migrate(odd)
 
 
 def test_cable_goes_first(demo, server, certs, monkeypatch):

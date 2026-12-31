@@ -48,7 +48,7 @@ const BE = (() => {
       const id = 'p_o_' + esc(o), lab = esc(t((ty.labels || {})[o] || o)), v = k.opt[o];
       if (typeof ty.opts[o] === 'boolean') h += '<label class="check"><input type="checkbox" id="' + id + '" data-opt="' + esc(o) + '"' + (v ? ' checked' : '') + '> ' + lab + '</label>';
       else if ((ty.choices || {})[o]) h += '<label for="' + id + '">' + lab + '</label><select id="' + id + '" data-opt="' + esc(o) + '" data-noi18n>' + ty.choices[o].map(c =>
-        '<option value="' + esc(c) + '"' + (c === v ? ' selected' : '') + '>' + esc((ty.names || {})[c] ? t(ty.names[c]) : c) + '</option>').join('') + '</select>';
+        '<option' + (c === v ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>';
       else if ((ty.long || {})[o]) h += '<label for="' + id + '">' + lab + '</label><textarea id="' + id + '" data-opt="' + esc(o) + '" rows="5" maxlength="' + ty.long[o] + '" data-noi18n>' + esc(v) + '</textarea>';
       else h += '<label for="' + id + '">' + lab + '</label><input id="' + id + '" data-opt="' + esc(o) + '" maxlength="80"' +
         (typeof ty.opts[o] === 'number' ? ' type="number" step="1"' : '') + ' value="' + esc(v) + '">';

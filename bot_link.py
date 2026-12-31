@@ -9,6 +9,7 @@ import socket
 import ssl
 
 import app_info
+import bot_theme
 import eth
 import hal
 import httpc
@@ -56,10 +57,11 @@ def check_settings(new, old):
         raise ValueError("bot: volume 5-100 %")
     if not isinstance(go_on, bool):
         raise ValueError("bot: go_on must be true or false")
+    look = bot_theme.check(new.get("look", {}), old.get("look") or {})
     same = host == old["host"]
     if not same and PAIR["state"] in ("busy", "waiting"):
         raise ValueError("Pairing is still running")
-    return {"host": host, "token": old["token"] if same else "", "ca": old["ca"] if same else "", "volume": volume, "go_on": go_on}
+    return {"host": host, "token": old["token"] if same else "", "ca": old["ca"] if same else "", "volume": volume, "go_on": go_on, "look": look}
 
 
 def refresh():

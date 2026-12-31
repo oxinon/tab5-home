@@ -1,5 +1,12 @@
 # Changes
 
+## 0.14.0 (2026-12-31)
+
+- Page AI-Bot: choose the figure from pictures and set the colours of the bot, independent of the colour scheme of the display. Schemes to start from ("As the display" is
+  the default), a colour for every part, a preview, and the tile follows while a colour is being dragged. The red sign for the microphone cannot be changed.
+- There is one figure for all AI-Bot tiles; it is no longer a setting of the tile. The figure chosen before is taken over.
+- Small tiles: no remains of the red sign or of a longer status text.
+
 ## 0.13.0 (2026-12-31)
 
 - AI-Bot tile (`tiles_bot.py`, `bot*.py`, page AI-Bot): the assistant of our CoreP4X bot. Touch the figure and speak; it listens, thinks and answers aloud and in a

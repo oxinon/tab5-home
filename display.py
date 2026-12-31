@@ -226,8 +226,15 @@ def themed(c):
     return out
 
 
+def raw(c):
+    """This colour stays as it is in every scheme (AI-Bot with colours of its own)"""
+    return c | 0x1000000
+
+
 def _schemed(c):
     """Standard colour -> colour in the selected scheme (int)."""
+    if c > 0xFFFFFF:                       # raw()
+        return c & 0xFFFFFF
     t = _THEME["map"]
     if t is None:
         return c
