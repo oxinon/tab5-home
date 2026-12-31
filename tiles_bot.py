@@ -5,6 +5,7 @@ where they change. The red sign "Microphone on" has a fixed colour, whatever the
 import bot
 import bot_face
 import bot_link
+import bot_nerd
 import bot_theme
 import display as disp
 import gfx
@@ -21,7 +22,7 @@ LINE = {24: 30, 40: 48}
 PAD = 12
 S_MAX = 1.28                                 # canvas 414 x 336: pushing it takes ~15 ms (s = 1.6: 23 ms)
 CHARS_S = 15                                 # so fast the voices speak; long answers move on with it
-FAST_MS, SLOW_MS = 45, 120                   # between two pictures: in a conversation, otherwise
+FAST_MS, ACT_MS, SLOW_MS = 45, 70, 120       # between two pictures: in a conversation, while the nerd plays the fool, otherwise
 
 
 class Pen:
@@ -361,6 +362,8 @@ def touch_bot(x, y, cfg, st):
 
 def live_bot():
     """ms until the next picture"""
+    if C.FIGURE == "nerd" and bot.S["mode"] == IDLE and bot_nerd.acting(hal.ticks_ms() & 0xFFFFFFF):
+        return ACT_MS
     return SLOW_MS if bot.S["mode"] in (IDLE, ERROR) else FAST_MS
 
 

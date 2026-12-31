@@ -22,7 +22,7 @@ class Pen:
 
     def box(self, x, y, w, h, r, c):
         s = self.s
-        self.d.round(self.cx + x * s, self.cy + y * s, w * s, h * s, r * s, c)
+        self.d.round(self.cx + x * s, self.cy + y * s, max(1, w * s), max(1, h * s), r * s, c)
 
     def oval(self, x, y, w, h, c):
         """w, h: half of the size"""

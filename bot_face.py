@@ -2,6 +2,7 @@
 import math
 
 import bot_figures
+import bot_nerd                                      # adds itself to bot_figures.FIGURES
 from bot import ERROR, IDLE, LISTEN, SPEAK, THINK
 from bot_theme import C, mix
 

@@ -40,7 +40,7 @@ Every tile can have any size from 1 × 1 to 4 × 3 cells and shows more when it 
 | Scenes | set several lights and relays with one tap | page Home server |
 | Shopping list, To-do list | a tap ticks an item off | home server, see below |
 | Server | load and temperature, Docker containers | home server, see below |
-| AI-Bot | an animated figure (robot, woman, man, two anime figures, cat): touch it, ask, and it answers aloud and in a speech bubble | our bot server, not published, see page AI-Bot |
+| AI-Bot | an animated figure (robot, woman, man, two anime figures, cat, a nerd who plays the fool now and then): touch it, ask, and it answers aloud and in a speech bubble | our bot server, not published, see page AI-Bot |
 | Home AI | traffic light, headline and text | home server, see below |
 | DEFCON, Early warning (EWS) | private assessments, not official warnings | home server, see below |
 

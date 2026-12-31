@@ -69,7 +69,7 @@ const fresh = () => post({action: 'new'}, 'b_msg2', 'The next question starts a 
 async function poll() { if (!document.hidden) try { show(await getJSON('/api/bot')); } catch (e) { } }
 
 /* -- Appearance: the tile changes while a colour is being dragged. One request at a time, only the latest wish waits */
-const FIGURES = {robot: 'Robot', woman: 'Woman', man: 'Man', anime_woman: 'Anime woman', anime_man: 'Anime man', cat: 'Cat'};
+const FIGURES = {robot: 'Robot', woman: 'Woman', man: 'Man', anime_woman: 'Anime woman', anime_man: 'Anime man', cat: 'Cat', nerd: 'Nerd'};
 const PRESETS = {display: 'As the display', standard: 'Standard', light: 'Light', night: 'Night', terminal: 'Terminal', contrast: 'Contrast', oxinon: 'oxinon'};
 const NAMES = {background: 'Background', text: 'Text', accent: 'Accent', shell: 'Housing', eyes: 'Light when idle and speaking', listen: 'Light when listening', think: 'Light when thinking',
   bubble: 'Speech bubble of the bot', question: 'Speech bubble of your question', skin: 'Skin', hair: 'Hair', clothes: 'Clothes', iris: 'Colour of the eyes'};

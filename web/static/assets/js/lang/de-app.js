@@ -15,6 +15,7 @@ T: {
 "Anime woman": "Anime-Frau",
 "Anime man": "Anime-Mann",
 "Cat": "Katze",
+"Nerd": "Nerd",
 "Address of the bot server": "Adresse des Bot-Servers",
 "Pair": "Koppeln",
 "Pair again": "Neu koppeln",

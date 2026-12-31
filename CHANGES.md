@@ -1,5 +1,10 @@
 # Changes
 
+## 0.15.0 (2026-12-31)
+
+- AI-Bot: a seventh figure, the nerd, with propeller cap and thick glasses. While nothing is going on it plays the fool every few seconds: drinks something with much
+  caffeine, asks its rubber duck, blows bubble gum, loses its cap, needs a restart and more. A touch ends it at once.
+
 ## 0.14.0 (2026-12-31)
 
 - Page AI-Bot: choose the figure from pictures and set the colours of the bot, independent of the colour scheme of the display. Schemes to start from ("As the display" is

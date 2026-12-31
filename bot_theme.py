@@ -9,7 +9,7 @@ FACE = ("background", "text", "accent")
 BOT = ("shell", "eyes", "listen", "think", "bubble", "question")
 FIGURE = ("skin", "hair", "clothes", "iris")             # of all figures but the robot; of the cat: belly, fur, collar, iris
 ROLES = FACE + BOT + FIGURE
-ORDER = ("robot", "woman", "man", "anime_woman", "anime_man", "cat")
+ORDER = ("robot", "woman", "man", "anime_woman", "anime_man", "cat", "nerd")
 FIGURES = {
     "robot": (0xF2C6A0, 0x5A3522, 0x3E7CB1, 0xF2C063),
     "woman": (0xF3C8A6, 0x7A4526, 0x2F8F8B, 0x5B8C5A),
@@ -17,6 +17,7 @@ FIGURES = {
     "anime_woman": (0xFFE2D3, 0x8C78F0, 0x2F3A66, 0x4FA8FF),
     "anime_man": (0xFBD9C2, 0x3F78D8, 0x2B2E3D, 0xE8923A),
     "cat": (0xFFF0DE, 0xF09A4A, 0xD9485F, 0x6CC86A),
+    "nerd": (0xF6CDAE, 0xD8642C, 0x2C313C, 0x3FA66B),
 }
 # scheme -> shell, eyes, listen, think; background, text and accent are those of display.THEME_PRESETS
 LIGHTS = {
